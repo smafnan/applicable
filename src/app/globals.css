@@ -1,1 +1,380 @@
 @import "tailwindcss";
+
+/*
+ * Applicable design system — "writing desk".
+ * Warm paper canvas, crisp white surfaces, deep ink text, one cobalt accent,
+ * and a small semantic palette that means the same thing on every screen:
+ *
+ *   matched   (emerald)  matched / verified / done
+ *   close     (teal)     close match / informational
+ *   ai        (violet)   written or supported by the AI
+ *   attention (amber)    needs attention
+ *   gap       (rose)     gap / problem / destructive
+ *
+ * Each semantic colour has four shades:
+ *   bg-<tone>-soft   tinted background
+ *   border-<tone>-line   hairline on that background
+ *   text-<tone>-ink  AA text on the soft background and on white
+ *   bg-<tone> / text-<tone>   the solid colour (rings, bars, dots, icons)
+ */
+
+/* `rail:` styles apply while the desktop sidebar is collapsed to its icon rail. */
+@custom-variant rail {
+  @media (min-width: 64rem) {
+    :root[data-sidebar="collapsed"] & {
+      @slot;
+    }
+  }
+}
+
+@theme {
+  /* ---------- type ---------- */
+  --font-sans:
+    "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+  --font-display: "Fraunces Variable", ui-serif, Georgia, Cambria, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* ---------- paper + ink ---------- */
+  --color-canvas: #f6f2ea;
+  --color-canvas-deep: #ece6da;
+  --color-surface: #ffffff;
+  --color-surface-soft: #fbf9f5;
+  --color-surface-sunken: #f3efe7;
+  --color-line: #e7e0d3;
+  --color-line-strong: #cfc6b5;
+  --color-ink: #181b26;
+  --color-ink-soft: #3d4150;
+  --color-ink-muted: #5d6170;
+  --color-ink-faint: #6f7380;
+  --color-ink-ghost: #a5a8b2;
+
+  /* ---------- accent: cobalt ink ---------- */
+  --color-accent-50: #eff3ff;
+  --color-accent-100: #e0e7ff;
+  --color-accent-200: #c5d1fe;
+  --color-accent-300: #9db0fb;
+  --color-accent-400: #6f87f4;
+  --color-accent-500: #4862e6;
+  --color-accent-600: #2c47d6;
+  --color-accent-700: #2338b0;
+  --color-accent-800: #21318c;
+  --color-accent-900: #1f2c6e;
+  --color-accent: var(--color-accent-600);
+  --color-accent-soft: var(--color-accent-50);
+  --color-accent-line: var(--color-accent-200);
+  --color-accent-ink: var(--color-accent-700);
+
+  /* ---------- semantic palette ---------- */
+  --color-matched: #0f9b6c;
+  --color-matched-soft: #e7f6ee;
+  --color-matched-line: #b3e0c8;
+  --color-matched-ink: #0a6645;
+
+  --color-close: #0e93a6;
+  --color-close-soft: #e2f4f6;
+  --color-close-line: #a8dbe2;
+  --color-close-ink: #0a5d6b;
+
+  --color-ai: #7c4dea;
+  --color-ai-soft: #f2edfe;
+  --color-ai-line: #d4c6fa;
+  --color-ai-ink: #5a2bc0;
+
+  --color-attention: #d98a06;
+  --color-attention-soft: #fdf3d8;
+  --color-attention-line: #f0d48c;
+  --color-attention-ink: #855000;
+
+  --color-gap: #de3a62;
+  --color-gap-soft: #fdecef;
+  --color-gap-line: #f5c0cb;
+  --color-gap-ink: #ad1d44;
+
+  --color-neutral-soft: #f1ede5;
+  --color-neutral-line: #ddd5c6;
+  --color-neutral-ink: #474b58;
+
+  /* ---------- radii ---------- */
+  --radius-control: 0.75rem;
+  --radius-card: 1.25rem;
+  --radius-panel: 1.75rem;
+
+  /* ---------- shadows (warm, restrained) ---------- */
+  --shadow-hairline: 0 1px 0 rgb(60 48 24 / 0.04);
+  --shadow-card: 0 1px 2px rgb(60 48 24 / 0.05), 0 1px 1px rgb(60 48 24 / 0.03);
+  --shadow-raised: 0 2px 4px -1px rgb(60 48 24 / 0.06), 0 12px 28px -14px rgb(60 48 24 / 0.22);
+  --shadow-overlay: 0 4px 10px -4px rgb(40 32 16 / 0.1), 0 28px 64px -24px rgb(40 32 16 / 0.34);
+  --shadow-paper: 0 0 0 1px rgb(60 48 24 / 0.05), 0 1px 2px rgb(60 48 24 / 0.06), 0 18px 40px -20px rgb(60 48 24 / 0.3);
+  --shadow-press: inset 0 1px 2px rgb(24 27 38 / 0.12);
+
+  /* ---------- motion ---------- */
+  --ease-soft: cubic-bezier(0.22, 0.8, 0.26, 1);
+  --ease-swift: cubic-bezier(0.3, 0, 0.1, 1);
+
+  --animate-fade-in: fade-in 180ms var(--ease-soft) both;
+  --animate-fade-out: fade-out 150ms ease-in both;
+  --animate-pop-in: pop-in 180ms var(--ease-soft) both;
+  --animate-pop-out: pop-out 130ms ease-in both;
+  --animate-rise-in: rise-in 240ms var(--ease-soft) both;
+  --animate-sheet-in-right: sheet-in-right 250ms var(--ease-soft) both;
+  --animate-sheet-out-right: sheet-out-right 200ms ease-in both;
+  --animate-sheet-in-bottom: sheet-in-bottom 250ms var(--ease-soft) both;
+  --animate-sheet-out-bottom: sheet-out-bottom 200ms ease-in both;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-progress-slide: progress-slide 1.4s var(--ease-swift) infinite;
+  --animate-pulse-ring: pulse-ring 1.8s var(--ease-soft) infinite;
+  --animate-draw-check: draw-check 260ms var(--ease-soft) both;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes fade-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  @keyframes pop-out {
+    from {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: translateY(2px) scale(0.98);
+    }
+  }
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes sheet-in-right {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+  @keyframes sheet-out-right {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes sheet-in-bottom {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+  @keyframes sheet-out-bottom {
+    from {
+      transform: translateY(0);
+    }
+    to {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+  @keyframes progress-slide {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(350%);
+    }
+  }
+  @keyframes pulse-ring {
+    0% {
+      box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 35%, transparent);
+    }
+    70%,
+    100% {
+      box-shadow: 0 0 0 7px color-mix(in srgb, currentColor 0%, transparent);
+    }
+  }
+  @keyframes draw-check {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Shell geometry — read by the shell, PageContainer and FullBleed      */
+/* ------------------------------------------------------------------ */
+:root {
+  --shell-sidebar-w: 0px;
+  --shell-top-h: 3.5rem;
+  --shell-bottom-h: calc(4.25rem + env(safe-area-inset-bottom, 0px));
+}
+:root[data-mobile-nav="hidden"] {
+  --shell-bottom-h: 0px;
+}
+@media (min-width: 64rem) {
+  :root,
+  :root[data-mobile-nav="hidden"] {
+    --shell-sidebar-w: 16.5rem;
+    --shell-top-h: 0px;
+    --shell-bottom-h: 0px;
+  }
+  :root[data-sidebar="collapsed"] {
+    --shell-sidebar-w: 4.75rem;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Base                                                                */
+/* ------------------------------------------------------------------ */
+@layer base {
+  html {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    scroll-padding-top: calc(var(--shell-top-h) + 1rem);
+    scroll-padding-bottom: calc(var(--shell-bottom-h) + 1rem);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    font-feature-settings: "kern", "liga", "calt";
+    text-rendering: optimizeLegibility;
+    background-color: var(--color-canvas);
+  }
+
+  ::selection {
+    background-color: var(--color-accent-200);
+    color: var(--color-ink);
+  }
+
+  /* One focus treatment everywhere; components only move or reshape it. */
+  :focus-visible {
+    outline: 2px solid var(--color-accent-600);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+
+  /* Honour the user's motion preference across every animation and transition. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Utilities                                                           */
+/* ------------------------------------------------------------------ */
+
+/* Display type: Fraunces with optical sizing and a slightly tightened fit. */
+@utility text-display {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  font-weight: 560;
+  letter-spacing: -0.018em;
+  line-height: 1.12;
+}
+
+/* Big numerals (scores, stats): Fraunces, lining + tabular figures. */
+@utility text-numeral {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  font-weight: 600;
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+/* Small caps-style overline used above titles and in card headers. */
+@utility text-eyebrow {
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+/* A sheet of paper lying on the desk: use on the A4/Letter page previews. */
+@utility sheet-paper {
+  background-color: #ffffff;
+  border-radius: 2px;
+  box-shadow: var(--shadow-paper);
+}
+
+/* The desk under a sheet of paper: a slightly deeper, faintly dotted mat. */
+@utility desk-surface {
+  background-color: var(--color-canvas-deep);
+  background-image: radial-gradient(circle at 1px 1px, rgb(60 48 24 / 0.09) 1px, transparent 0);
+  background-size: 22px 22px;
+}
+
+/* Thin, unobtrusive scrollbars for inner scroll areas. */
+@utility scrollbar-quiet {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+
+/* Skeleton shimmer fill. */
+@utility shimmer-fill {
+  background-image: linear-gradient(
+    100deg,
+    var(--color-surface-sunken) 20%,
+    color-mix(in srgb, var(--color-surface) 80%, var(--color-surface-sunken)) 40%,
+    var(--color-surface-sunken) 60%
+  );
+  background-size: 200% 100%;
+}
