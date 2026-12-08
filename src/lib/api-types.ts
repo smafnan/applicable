@@ -1,0 +1,182 @@
+/**
+ * Wire contract between the dashboard (browser) and the API routes.
+ *
+ * AI routes answer with newline-delimited JSON (one StreamEvent per line) so
+ * long generations keep the connection alive and the UI can show progress.
+ * `/api/status` and `/api/job/fetch` answer with plain JSON.
+ */
+import type {
+  CoverLetter,
+  GenerationOptions,
+  IntegrityFlag,
+  JobAnalysis,
+  KeywordMatch,
+  MasterProfile,
+  ResumeDoc,
+} from "./types";
+import type { DesignSpec } from "./design/spec";
+
+/* ---------------- request headers ---------------- */
+
+/** User's own Claude API key (BYOK); overrides the server key when present. */
+export const HEADER_API_KEY = "x-anthropic-key";
+/** Access code for deployments that set APP_ACCESS_CODE. */
+export const HEADER_ACCESS_CODE = "x-access-code";
+/** Model id (must be one of AI_MODELS). */
+export const HEADER_MODEL = "x-ai-model";
+
+/* ---------------- errors + stream events ---------------- */
+
+export type ApiErrorCode =
+  | "no_api_key" // neither a server key nor a user key is available
+  | "invalid_api_key"
+  | "access_denied" // missing/wrong access code
+  | "rate_limited"
+  | "overloaded"
+  | "bad_request" // invalid input from the client
+  | "refused" // the model declined the request
+  | "truncated" // the model ran out of output room
+  | "fetch_failed" // could not retrieve the job posting URL
+  | "unsupported_file"
+  | "too_large"
+  | "timeout"
+  | "internal";
+
+export interface ApiErrorBody {
+  code: ApiErrorCode;
+  /** Safe to show to the user. */
+  message: string;
+}
+
+export type StreamEvent<T> =
+  | { type: "progress"; stage: string; message: string }
+  | { type: "result"; data: T }
+  | ({ type: "error" } & ApiErrorBody);
+
+/** Error thrown by the browser API client. */
+export class ApiError extends Error {
+  code: ApiErrorCode;
+  constructor(code: ApiErrorCode, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+  }
+}
+
+/* ---------------- GET /api/status ---------------- */
+
+export interface StatusResponse {
+  /** The server has its own Claude API key configured. */
+  serverKey: boolean;
+  /** The server key is protected by an access code. */
+  accessCodeRequired: boolean;
+  defaultModel: string;
+}
+
+/* ---------------- POST /api/job/fetch (JSON) ---------------- */
+
+export interface JobFetchRequest {
+  url: string;
+}
+export interface JobFetchResponse {
+  /** Clean job description text. */
+  text: string;
+  title: string;
+  company: string;
+  location: string;
+  /** How the text was obtained. */
+  source: "json-ld" | "readability" | "text";
+  finalUrl: string;
+  /** e.g. "This page needs a login — paste the description instead." */
+  warnings: string[];
+}
+
+/* ---------------- POST /api/job/analyze (stream) ---------------- */
+
+export interface JobAnalyzeRequest {
+  text: string;
+  url?: string;
+}
+export type JobAnalyzeResponse = JobAnalysis;
+
+/* ---------------- POST /api/profile/parse (stream) ----------------
+ * Body: multipart/form-data with a "file" field (PDF, DOCX, TXT, MD)
+ *       or application/json { text }.
+ */
+export interface ProfileParseTextRequest {
+  text: string;
+}
+export type ProfileParseResponse = MasterProfile;
+
+/* ---------------- POST /api/match (stream) ---------------- */
+
+export interface MatchRequest {
+  profile: MasterProfile;
+  analysis: JobAnalysis;
+}
+export interface MatchResponse {
+  matches: KeywordMatch[];
+}
+
+/* ---------------- POST /api/tailor (stream) ---------------- */
+
+export interface TailorRequest {
+  profile: MasterProfile;
+  analysis: JobAnalysis;
+  matches: KeywordMatch[];
+  options: GenerationOptions;
+  /** Content conventions of the chosen design (DesignSpec.content), optional. */
+  designContent?: DesignSpec["content"];
+}
+export interface TailorResponse {
+  resume: ResumeDoc;
+  integrity: IntegrityFlag[];
+  /** Short notes on what was emphasised/changed and why. */
+  notes: string[];
+}
+
+/* ---------------- POST /api/cover-letter (stream) ---------------- */
+
+export interface CoverLetterRequest {
+  profile: MasterProfile;
+  analysis: JobAnalysis;
+  matches: KeywordMatch[];
+  resume: ResumeDoc;
+  options: GenerationOptions;
+}
+export interface CoverLetterResponse {
+  coverLetter: CoverLetter;
+}
+
+/* ---------------- POST /api/design/analyze (stream) ----------------
+ * Body: multipart/form-data with a "file" field (PDF, PNG, JPG, WEBP):
+ * a sample CV whose look should be reproduced.
+ */
+export interface DesignAnalyzeResponse {
+  design: DesignSpec;
+  /** What the analyser saw and how it mapped it, for the user to review. */
+  observations: string[];
+}
+
+/* ---------------- POST /api/rewrite (stream) ---------------- */
+
+export interface RewriteRequest {
+  /** The text to improve. */
+  text: string;
+  kind: "bullet" | "summary" | "paragraph" | "headline";
+  /** e.g. "make it more concise", "work in the keyword 'forecasting'". */
+  instruction: string;
+  /** Target job, so rewrites stay on-keyword. */
+  jobTitle: string;
+  keywords: string[];
+  /**
+   * The facts the rewrite must stay within: the relevant part of the master
+   * profile (e.g. the original role with its bullets) as plain text.
+   */
+  factsContext: string;
+  language?: string;
+}
+export interface RewriteResponse {
+  /** 2–3 alternative rewrites, best first. */
+  options: string[];
+}
