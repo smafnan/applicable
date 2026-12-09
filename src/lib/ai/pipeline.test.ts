@@ -215,6 +215,21 @@ describe("writeCoverLetter", () => {
     expect(res.coverLetter.date).toBe("9 December 2026");
     expect(res.integrity).toEqual([]);
   });
+
+  it("does not flag figures and titles that come from the posting", async () => {
+    const a = { ...analysis(), companyAbout: "Northwind supplies 2,000 hospitals across Europe." };
+    const p = profile();
+    const matches = matchProfileKeywords(p, a.keywords);
+    const body = (n: number) => Array(n).fill("I built Tableau dashboards with SQL and Python for the sales team at Acme Corp").join(". ") + ".";
+    const letter = {
+      recipientName: "", recipientTitle: "", subject: "Application for Senior Data Analyst", greeting: "Dear Hiring Manager,", closing: "Sincerely,",
+      paragraphs: [`Northwind supplies 2,000 hospitals, and I would like to help it plan for them as your Senior Data Analyst. ${body(5)}`, body(7), body(6)],
+    };
+    const { llm, calls } = fakeLlm({ "cover-draft": letter, "cover-audit": { issues: [] } });
+    const res = await writeCoverLetter({ llm, now: NOW }, { profile: p, analysis: a, matches, resume: { ...p, sectionOrder: [], hiddenSections: [], sectionTitles: {} }, options });
+    expect(res.integrity).toEqual([]);
+    expect(calls.map((c) => c.step)).toEqual(["cover-draft", "cover-audit"]);
+  });
 });
 
 describe("helpers", () => {
@@ -222,6 +237,11 @@ describe("helpers", () => {
     const { llm } = fakeLlm({ rewrite: { options: ["Cut reporting time by 30% with 14 dashboards", "Cut reporting time by 50%", "- **Cut** reporting time by 30%"] } });
     const res = await rewriteText({ llm }, { text: "Built 14 dashboards, cutting reporting time by 30%.", kind: "bullet", instruction: "", jobTitle: "", keywords: [], factsContext: "" });
     expect(res.options).toEqual(["Cut reporting time by 30% with 14 dashboards", "Cut reporting time by 30%"]);
+  });
+  it("drops rewrites that change the unit or currency of a figure", async () => {
+    const { llm } = fakeLlm({ rewrite: { options: ["Managed a €500K budget for 500 users", "Managed a $500K budget for 500 users", "Cut latency to 500 ms for a €500K budget"] } });
+    const res = await rewriteText({ llm }, { text: "Served 500 users and managed a €500K budget.", kind: "bullet", instruction: "", jobTitle: "", keywords: [], factsContext: "" });
+    expect(res.options).toEqual(["Managed a €500K budget for 500 users"]);
   });
   it("assigns ids and warns when a CV import has gaps", async () => {
     const { llm } = fakeLlm({

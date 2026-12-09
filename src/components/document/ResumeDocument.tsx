@@ -2,7 +2,7 @@
 
 import "./document.css";
 import type { ReactNode } from "react";
-import type { DesignSpec } from "@/lib/design/spec";
+import { DEFAULT_SIDEBAR_BLOCKS, type DesignSpec, type SidebarBlock } from "@/lib/design/spec";
 import { PAGE_MM, skillSeparator, specClassNames, specToCssVars } from "@/lib/design/vars";
 import { customIdOf, isCustomKey, sectionTitle, visibleSections } from "@/lib/resume";
 import type { ResumeDoc, SectionKey } from "@/lib/types";
@@ -230,7 +230,9 @@ export interface ResumeDocumentProps {
 /** The CV in a given design. Reading order in the markup is header, main column, sidebar. */
 export function ResumeDocument({ resume, design }: ResumeDocumentProps) {
   const sidebar = design.layout.type !== "single";
-  const blocks = sidebar ? design.layout.sidebarBlocks : [];
+  // A design with no sidebar blocks (learned from a one-column sample, then
+  // switched to a sidebar) would otherwise get an empty coloured column.
+  const blocks: readonly SidebarBlock[] = sidebar ? (design.layout.sidebarBlocks.length ? design.layout.sidebarBlocks : DEFAULT_SIDEBAR_BLOCKS) : [];
   const goesInSide = (key: SectionKey) => sidebar && (isCustomKey(key) ? blocks.includes("custom") : blocks.includes(key));
   const sections = visibleSections(resume);
   const mainKeys = sections.filter((k) => !goesInSide(k));

@@ -1,8 +1,8 @@
 /** Fetches a job posting from a public URL and extracts its description. */
 import type { JobFetchResponse } from "../api-types";
 import { IngestError } from "./errors";
-import { extractJobFromHtml, MIN_JOB_TEXT_LENGTH } from "./html";
-import { extractTextInWorker } from "./isolated";
+import { type ExtractedJob, MIN_JOB_TEXT_LENGTH } from "./html";
+import { extractJobInWorker, extractTextInWorker, WorkerFailure } from "./isolated";
 import { startsWithPdfHeader } from "./limits";
 import { safeFetch, SafeFetchError } from "./safe-fetch";
 import { UrlSafetyError } from "./url-safety";
@@ -25,12 +25,35 @@ export interface FetchJobOptions {
   fetcher?: typeof safeFetch;
   /** Reads a PDF posting; defaults to the isolated worker. */
   extractFile?: typeof extractTextInWorker;
-  /** Aborts PDF reading when the client goes away. */
+  /** Reads an HTML posting; defaults to the isolated worker. */
+  extractHtml?: typeof extractJobInWorker;
+  /** Aborts reading when the client goes away. */
   signal?: AbortSignal;
 }
 
+/** Reads the page in a worker, so a huge or pathological page cannot stall the server. */
+async function readPage(extractHtml: typeof extractJobInWorker, html: string, url: string, signal?: AbortSignal): Promise<ExtractedJob> {
+  try {
+    return await extractHtml(html, url, signal);
+  } catch (err) {
+    if (!(err instanceof WorkerFailure)) throw err;
+    switch (err.reason) {
+      case "timeout":
+      case "memory":
+        throw new IngestError("fetch_failed", `This page is too large or complex to read automatically. ${PASTE}`, { cause: err });
+      case "busy":
+        throw new IngestError("overloaded", "The server is busy reading other pages and files. Try again in a minute.", { cause: err });
+      case "aborted":
+        throw new IngestError("bad_request", "The request was cancelled.", { cause: err });
+      default:
+        console.error("[ingest] job page parsing failed:", err.cause ?? err);
+        throw new IngestError("fetch_failed", `This page could not be read. ${PASTE}`, { cause: err });
+    }
+  }
+}
+
 export async function fetchJobPosting(rawUrl: string, options: FetchJobOptions = {}): Promise<JobFetchResponse> {
-  const { fetcher = safeFetch, extractFile = extractTextInWorker, signal } = options;
+  const { fetcher = safeFetch, extractFile = extractTextInWorker, extractHtml = extractJobInWorker, signal } = options;
   let url = rawUrl.trim();
   if (url && !/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) url = `https://${url}`;
   let res;
@@ -82,7 +105,7 @@ export async function fetchJobPosting(rawUrl: string, options: FetchJobOptions =
     throw new IngestError("fetch_failed", `This link does not lead to a web page with a job description. ${PASTE}`);
   }
 
-  const job = extractJobFromHtml(decode(res.body, res.contentType), res.finalUrl);
+  const job = await readPage(extractHtml, decode(res.body, res.contentType), res.finalUrl, signal);
   if (job.text.trim().length < 200) {
     throw new IngestError(
       "fetch_failed",

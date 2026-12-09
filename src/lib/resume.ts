@@ -79,12 +79,16 @@ export function sectionHasContent(resume: ResumeDoc, key: SectionKey): boolean {
   }
 }
 
-/** Sections to render, in order: listed, not hidden, non-empty. */
+/** Sections to render, in order: the saved order, then any it misses; not hidden, non-empty. */
 export function visibleSections(resume: ResumeDoc): SectionKey[] {
   const hidden = new Set<string>(resume.hiddenSections);
   const seen = new Set<string>();
   const out: SectionKey[] = [];
-  for (const key of resume.sectionOrder) {
+  // Sections the saved order does not mention yet (a custom section added
+  // later, or a CV saved before the order listed every section) follow it, so
+  // the preview, the exports and the score never silently leave one out.
+  // Removing a section is done with hiddenSections, never by omission.
+  for (const key of [...resume.sectionOrder, ...defaultSectionOrder(resume)]) {
     if (seen.has(key) || hidden.has(key)) continue;
     seen.add(key);
     if (sectionHasContent(resume, key)) out.push(key);

@@ -1,17 +1,30 @@
 /**
- * Runs the file parsers (PDF.js, mammoth) in a worker thread with a hard time
- * limit and a heap limit, so a hostile or broken file cannot block the event
- * loop or exhaust the server's memory. A worker that overruns is terminated;
- * the server process and every other request carry on.
+ * Runs the file parsers (PDF.js, mammoth) and the job-page HTML parser in a
+ * worker thread with a hard time limit and a memory limit, so a hostile or
+ * broken file or page cannot block the event loop or exhaust the server's
+ * memory. A worker that overruns is terminated; the server process and every
+ * other request carry on.
  *
- * Each task gets a fresh worker (no state survives between files), and at
- * most MAX_RUNNING parse at once; MAX_WAITING more may queue.
+ * The memory limit is enforced twice. V8 stops the worker at its
+ * `resourceLimits` heap size, but a process-wide --max-old-space-size (often
+ * set in NODE_OPTIONS) overrides that for every thread. So a watchdog also
+ * polls the worker's heap and buffer memory and terminates it past the limit.
+ *
+ * Each task gets a fresh worker (no state survives between files); at most
+ * two parse at once and eight more may queue.
+ *
+ * The worker works in `next dev` and in `next build` + `next start` because
+ * Turbopack bundles `new Worker(new URL("./file.ts", import.meta.url), {…})`
+ * as a worker-thread entry, with its imports, and file tracing includes it.
+ * It only recognises that exact shape: the options must be an object literal
+ * written in the call, not a variable.
  */
-import { Worker, type WorkerOptions } from "worker_threads";
+import { Worker } from "node:worker_threads";
 import type { ApiErrorBody } from "../api-types";
 import { IngestError } from "./errors";
 import type { ExtractedFile } from "./files";
 import { looksLikePdf, looksLikeZip, MAX_FILE_BYTES } from "./limits";
+import type { ExtractedJob } from "./html";
 import type { PdfLayoutHints } from "./pdf";
 
 /* ------------------------------------------------------------------ */
@@ -20,9 +33,12 @@ import type { PdfLayoutHints } from "./pdf";
 
 export interface WorkerLimits {
   timeoutMs: number;
-  /** V8 old-generation heap of the worker. Buffers outside the heap are bounded by the parsers' own pre-checks. */
+  /** The worker's JavaScript heap plus its buffers (ArrayBuffers, Node Buffers). */
   maxHeapMb: number;
 }
+
+/** How often the watchdog reads the worker's memory. */
+const WATCH_INTERVAL_MS = 50;
 
 export type WorkerFailureReason = "timeout" | "memory" | "crashed" | "busy" | "aborted";
 
@@ -84,6 +100,9 @@ export function createWorkerGate(maxRunning: number, maxWaiting: number): Worker
   };
 }
 
+/** Starts a worker with the given limits; `runInWorker` posts the task to it. */
+export type SpawnWorker = (limits: WorkerLimits) => Worker;
+
 export interface RunOptions {
   gate?: WorkerGate;
   signal?: AbortSignal;
@@ -96,24 +115,15 @@ const defaultGate = createWorkerGate(2, 8);
 /**
  * Starts a worker with `spawn`, posts `task` to it and resolves with the
  * first message it sends back. Rejects with `WorkerFailure` when the worker
- * overruns its time limit, runs out of heap, exits without replying, the
+ * overruns its time limit or memory limit, exits without replying, the
  * queue is full, or `signal` aborts. The worker is always terminated.
  */
-export async function runInWorker<R>(
-  spawn: (options: WorkerOptions) => Worker,
-  task: unknown,
-  limits: WorkerLimits,
-  options: RunOptions = {},
-): Promise<R> {
+export async function runInWorker<R>(spawn: SpawnWorker, task: unknown, limits: WorkerLimits, options: RunOptions = {}): Promise<R> {
   const { gate = defaultGate, signal, transfer = [] } = options;
   const release = await gate.acquire(signal);
   let worker: Worker;
   try {
-    worker = spawn({
-      resourceLimits: { maxOldGenerationSizeMb: limits.maxHeapMb, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 },
-      stdout: false,
-      stderr: false,
-    });
+    worker = spawn(limits);
   } catch (err) {
     release();
     throw new WorkerFailure("crashed", { cause: err });
@@ -125,6 +135,7 @@ export async function runInWorker<R>(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearInterval(watchdog);
       signal?.removeEventListener("abort", onAbort);
       settle();
       // The slot is freed only once the thread has really stopped.
@@ -133,6 +144,17 @@ export async function runInWorker<R>(
     const timer = setTimeout(() => finish(() => reject(new WorkerFailure("timeout"))), limits.timeoutMs);
     const onAbort = () => finish(() => reject(new WorkerFailure("aborted")));
     signal?.addEventListener("abort", onAbort, { once: true });
+    // Worker heap statistics exist from Node 22.16; on older versions only resourceLimits apply.
+    const maxBytes = limits.maxHeapMb * 1024 * 1024;
+    const watchdog = setInterval(() => {
+      if (typeof worker.getHeapStatistics !== "function") return clearInterval(watchdog);
+      worker.getHeapStatistics().then(
+        (heap) => {
+          if (heap.used_heap_size + (heap.external_memory ?? 0) > maxBytes) finish(() => reject(new WorkerFailure("memory")));
+        },
+        () => {}, // the worker has already stopped
+      );
+    }, WATCH_INTERVAL_MS);
 
     worker.once("message", (reply: R) => finish(() => resolve(reply)));
     worker.once("messageerror", (err) => finish(() => reject(new WorkerFailure("crashed", { cause: err }))));
@@ -154,17 +176,28 @@ export async function runInWorker<R>(
 
 export type ParserTask =
   | { kind: "extract"; data: Uint8Array; filename: string; mimeType?: string; maxPdfPages?: number }
-  | { kind: "layout"; data: Uint8Array };
+  | { kind: "layout"; data: Uint8Array }
+  | { kind: "job-html"; html: string; url: string };
 
-export type ParserReply = { ok: true; value: ExtractedFile | PdfLayoutHints } | { ok: false; error: ApiErrorBody | null };
+export type ParserReply =
+  | { ok: true; value: ExtractedFile | PdfLayoutHints | ExtractedJob }
+  /** `error` is null for an unexpected failure; `detail` then says what went wrong, for the server log only. */
+  | { ok: false; error: ApiErrorBody | null; detail?: string };
 
-/** A normal CV parses in well under a second; these leave a wide margin. */
-const PARSE_LIMITS: WorkerLimits = { timeoutMs: 20_000, maxHeapMb: 384 };
-const LAYOUT_LIMITS: WorkerLimits = { timeoutMs: 15_000, maxHeapMb: 384 };
+/**
+ * A normal CV parses in well under a second with under 100 MB, even a 7 MB
+ * PDF full of photos; these leave a wide margin.
+ */
+const PARSE_LIMITS: WorkerLimits = { timeoutMs: 20_000, maxHeapMb: 256 };
+const LAYOUT_LIMITS: WorkerLimits = { timeoutMs: 15_000, maxHeapMb: 256 };
+/** A job page of up to 5 MB of HTML; normal pages take well under a second and 100 MB. */
+const JOB_HTML_LIMITS: WorkerLimits = { timeoutMs: 15_000, maxHeapMb: 384 };
 
-function spawnParser(options: WorkerOptions): Worker {
-  // Turbopack bundles the worker entry and its imports from this exact expression.
-  return new Worker(new URL("./extract-worker.ts", import.meta.url), options);
+function spawnParser(limits: WorkerLimits): Worker {
+  // Keep this exact shape (see the note at the top of the file).
+  return new Worker(new URL("./extract-worker.ts", import.meta.url), {
+    resourceLimits: { maxOldGenerationSizeMb: limits.maxHeapMb, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 },
+  });
 }
 
 function noun(data: Uint8Array): string {
@@ -173,7 +206,8 @@ function noun(data: Uint8Array): string {
   return "This file";
 }
 
-function failureToError(failure: WorkerFailure, data: Uint8Array): IngestError {
+/** The user-facing error for a parser worker that failed on `data`. */
+export function parserFailureError(failure: WorkerFailure, data: Uint8Array): IngestError {
   const what = noun(data);
   switch (failure.reason) {
     case "timeout":
@@ -193,6 +227,7 @@ function failureToError(failure: WorkerFailure, data: Uint8Array): IngestError {
     case "aborted":
       return new IngestError("bad_request", "The upload was cancelled.", { cause: failure });
     default:
+      console.error("[ingest] parser worker failed:", failure.cause ?? failure);
       return new IngestError("unsupported_file", `${what} could not be read. It may be damaged; try exporting it again.`, {
         cause: failure,
       });
@@ -230,10 +265,11 @@ export async function extractTextInWorker(
       { signal: options.signal, transfer: [copy.buffer] },
     );
   } catch (err) {
-    throw err instanceof WorkerFailure ? failureToError(err, data) : err;
+    throw err instanceof WorkerFailure ? parserFailureError(err, data) : err;
   }
   if (reply.ok) return reply.value as ExtractedFile;
   if (reply.error) throw new IngestError(reply.error.code, reply.error.message);
+  console.error("[ingest] file parsing failed:", reply.detail);
   throw new IngestError("unsupported_file", `${noun(data)} could not be read. It may be damaged; try exporting it again.`);
 }
 
@@ -249,4 +285,17 @@ export async function pdfLayoutHintsInWorker(data: Uint8Array, signal?: AbortSig
   } catch {
     return null;
   }
+}
+
+/**
+ * `extractJobFromHtml` in a worker. Errors are left to the caller to word:
+ * a WorkerFailure when the page overruns its limits, or the queue is full,
+ * or the request was cancelled; "crashed" also covers an unexpected parser
+ * error, whose details go to the server log.
+ */
+export async function extractJobInWorker(html: string, url: string, signal?: AbortSignal): Promise<ExtractedJob> {
+  const reply = await runInWorker<ParserReply>(spawnParser, { kind: "job-html", html, url } satisfies ParserTask, JOB_HTML_LIMITS, { signal });
+  if (reply.ok) return reply.value as ExtractedJob;
+  if (reply.error) throw new IngestError(reply.error.code, reply.error.message);
+  throw new WorkerFailure("crashed", { cause: new Error(reply.detail ?? "unknown parser error") });
 }

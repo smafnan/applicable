@@ -128,7 +128,12 @@ export function ProfilePage() {
           description="Upload it once. Applicable turns it into a structured master profile — the single source of truth that every tailored CV and cover letter is written from."
         />
         <Card padding="lg" className="space-y-6">
-          <Importer onDone={accept} />
+          <Importer
+            onDone={(next, notes) =>
+              // An import can still be running after "Start from a blank profile": ask before it replaces what was typed since.
+              useAppStore.getState().profile ? setPending({ profile: next, warnings: notes }) : accept(next, notes)
+            }
+          />
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
             <p className="flex items-center gap-2 text-[0.8125rem] text-ink-muted">
               <ShieldCheck aria-hidden="true" className="size-4 text-matched" />
