@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { AiError, createAnthropicLlm, readStructuredMessage } from "./llm";
+import { AiError, createAnthropicLlm, readStructuredMessage, toErrorBody } from "./llm";
 
 const schema = z.object({ answer: z.string(), score: z.number() });
 const GOOD = JSON.stringify({ answer: "yes", score: 3 });
@@ -82,6 +82,69 @@ describe("createAnthropicLlm", () => {
   it("keeps an answer that a fallback model restarted", async () => {
     const { call } = await run([{ type: "text", text: '{"answer": "ye' }, { type: "fallback" }, { type: "text", text: GOOD }], "end_turn");
     await expect(call).resolves.toEqual({ answer: "yes", score: 3 });
+  });
+});
+
+/** The start of a streamed answer: message_start and a few characters of text. */
+const STREAM_START = sse([{ type: "text", text: GOOD.slice(0, 10) }], "end_turn").split("event: content_block_stop")[0];
+
+function call(fetchImpl: typeof fetch, extra: { keySource?: "user" | "server" } = {}, timeoutMs?: number) {
+  const llm = createAnthropicLlm({ apiKey: "sk-ant-test-key-0000000000", model: "claude-opus-5-5", fetch: fetchImpl, ...extra });
+  return llm.generate({ step: "t", system: "s", user: [{ type: "text", text: "u" }], schema, timeoutMs });
+}
+
+async function failure(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (err) {
+    return err;
+  }
+  throw new Error("expected the call to fail");
+}
+
+describe("createAnthropicLlm failures", () => {
+  it("reports an overloaded error sent inside the stream as busy", async () => {
+    const body = STREAM_START + `event: error\ndata: ${JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } })}\n\n`;
+    const err = await failure(call(fakeFetch(body, [])));
+    expect(toErrorBody(err)).toEqual({ code: "overloaded", message: "The Claude API is busy right now. Please try again in a moment." });
+    const limited = STREAM_START + `event: error\ndata: ${JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "Rate limited" } })}\n\n`;
+    expect(toErrorBody(await failure(call(fakeFetch(limited, []))))).toMatchObject({ code: "rate_limited" });
+  });
+
+  it("reports a stream that ends before the answer is finished in plain words", async () => {
+    const err = await failure(call(fakeFetch(STREAM_START, [])));
+    const body = toErrorBody(err);
+    expect(body.code).toBe("overloaded");
+    expect(body.message).toBe("The Claude API stopped before finishing its answer. Please try again.");
+  });
+
+  it("ends a stream that stops sending at the call's time limit", async () => {
+    const stalled = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(STREAM_START));
+          init?.signal?.addEventListener("abort", () => controller.error(new DOMException("The operation was aborted.", "AbortError")));
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }) as typeof fetch;
+    const started = Date.now();
+    const err = await failure(call(stalled, {}, 300));
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(toErrorBody(err)).toEqual({ code: "timeout", message: "The AI took too long to answer. Please try again." });
+  });
+
+  it("says when the app's own key was rejected, not the user's", async () => {
+    const rejected = (async () =>
+      new Response(JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch;
+    expect(toErrorBody(await failure(call(rejected)))).toEqual({ code: "invalid_api_key", message: "The Claude API key was rejected. Check the key in Settings." });
+    expect(toErrorBody(await failure(call(rejected, { keySource: "server" })))).toEqual({
+      code: "invalid_api_key",
+      message: "This app’s own Claude API key was rejected. Add your own key in Settings, or ask whoever runs this app to check its key.",
+    });
   });
 });
 

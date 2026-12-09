@@ -112,7 +112,15 @@ export function readStructuredMessage<T>(message: FinishedMessage, schema: z.Zod
   );
 }
 
-export function createAnthropicLlm(opts: { apiKey: string; model: string; fetch?: typeof fetch }): Llm {
+const TOO_SLOW = "The AI took too long to answer. Please try again.";
+
+export function createAnthropicLlm(opts: {
+  apiKey: string;
+  model: string;
+  fetch?: typeof fetch;
+  /** Whose key this is: the user's own (from Settings) or the one the app was deployed with. */
+  keySource?: "user" | "server";
+}): Llm {
   const client = new Anthropic({ apiKey: opts.apiKey, maxRetries: 2, timeout: 290_000, ...(opts.fetch ? { fetch: opts.fetch } : {}) });
   // If the model declines a request for policy reasons, let the API retry on its
   // default substitute model rather than failing the step.
@@ -132,14 +140,32 @@ export function createAnthropicLlm(opts: { apiKey: string; model: string; fetch?
         thinking: { type: "adaptive" as const },
         output_config: { effort: req.effort ?? "medium", format: { type, schema } },
       };
-      const options = { signal: req.signal, ...(req.timeoutMs ? { timeout: req.timeoutMs, maxRetries: req.timeoutMs < 120_000 ? 0 : 1 } : {}) };
+      // The SDK's own timeout covers each attempt only until the response
+      // headers arrive. The time limit also has to cover retries and a stream
+      // that stops sending halfway, so the whole call is aborted at the limit.
+      const limit = req.timeoutMs ? AbortSignal.timeout(req.timeoutMs) : undefined;
+      const signal = limit && req.signal ? AbortSignal.any([req.signal, limit]) : (limit ?? req.signal);
+      const options = { signal, ...(req.timeoutMs ? { timeout: req.timeoutMs, maxRetries: req.timeoutMs < 120_000 ? 0 : 1 } : {}) };
       let message: FinishedMessage;
-      if (useFallbacks) {
-        const stream = client.beta.messages.stream({ ...base, betas: [FALLBACK_BETA], fallbacks: "default" }, options);
-        message = (await stream.finalMessage()) as unknown as FinishedMessage;
-      } else {
-        const stream = client.messages.stream(base, options);
-        message = (await stream.finalMessage()) as unknown as FinishedMessage;
+      try {
+        if (useFallbacks) {
+          const stream = client.beta.messages.stream({ ...base, betas: [FALLBACK_BETA], fallbacks: "default" }, options);
+          message = (await stream.finalMessage()) as unknown as FinishedMessage;
+        } else {
+          const stream = client.messages.stream(base, options);
+          message = (await stream.finalMessage()) as unknown as FinishedMessage;
+        }
+      } catch (err) {
+        if (limit?.aborted && !req.signal?.aborted) throw new AiError("timeout", TOO_SLOW, { cause: err });
+        if (opts.keySource === "server" && err instanceof Anthropic.AuthenticationError) {
+          throw new AiError("invalid_api_key", "This app’s own Claude API key was rejected. Add your own key in Settings, or ask whoever runs this app to check its key.", { cause: err });
+        }
+        // A plain AnthropicError (not an API error) means the stream ended
+        // without a complete message, e.g. the connection closed halfway.
+        if (err instanceof Error && err.constructor === Anthropic.AnthropicError) {
+          throw new AiError("overloaded", "The Claude API stopped before finishing its answer. Please try again.", { cause: err });
+        }
+        throw err;
       }
       return readStructuredMessage(message, req.schema);
     },
@@ -165,7 +191,7 @@ export function toErrorBody(err: unknown): ApiErrorBody {
     return { code: "rate_limited", message: "The Claude API rate limit was reached. Wait a minute and try again." };
   }
   if (err instanceof Anthropic.APIConnectionTimeoutError) {
-    return { code: "timeout", message: "The AI took too long to answer. Please try again." };
+    return { code: "timeout", message: TOO_SLOW };
   }
   if (err instanceof Anthropic.APIUserAbortError) {
     return { code: "timeout", message: "The request was cancelled." };
@@ -179,8 +205,12 @@ export function toErrorBody(err: unknown): ApiErrorBody {
     if (status === 413 || text.includes("too long") || text.includes("too large")) {
       return { code: "too_large", message: "The input is too long for the AI model. Shorten the job description or your profile and try again." };
     }
-    if (status === 529 || status === 503 || status === 502 || status >= 500) {
+    // An error sent inside a stream has no HTTP status; its type says what happened.
+    if (status >= 500 || err.type === "overloaded_error" || err.type === "api_error") {
       return { code: "overloaded", message: "The Claude API is busy right now. Please try again in a moment." };
+    }
+    if (err.type === "rate_limit_error") {
+      return { code: "rate_limited", message: "The Claude API rate limit was reached. Wait a minute and try again." };
     }
     if (text.includes("credit balance") || text.includes("billing")) {
       return { code: "invalid_api_key", message: "The Claude API account for this key has no credit. Add credit in the Claude Console or use another key." };
