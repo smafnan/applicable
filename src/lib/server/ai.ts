@@ -25,7 +25,7 @@ export function resolveLlm(req: Request): Llm | ApiErrorBody {
     return { code: "invalid_api_key", message: "That does not look like a Claude API key. Check it in Settings." };
   }
   const asked = req.headers.get(HEADER_MODEL)?.trim();
-  return createAnthropicLlm({ apiKey, model: isModel(asked) ? asked : defaultModel() });
+  return createAnthropicLlm({ apiKey, model: isModel(asked) ? asked : defaultModel(), keySource: own ? "user" : "server" });
 }
 
 const STREAM_HEADERS = {
