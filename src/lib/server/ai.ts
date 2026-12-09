@@ -1,0 +1,107 @@
+/** Server-side request plumbing shared by the AI routes. */
+import type { z } from "zod";
+import { HEADER_API_KEY, HEADER_MODEL, type ApiErrorBody, type StreamEvent } from "@/lib/api-types";
+import { createAnthropicLlm, toErrorBody, type Llm } from "@/lib/ai/llm";
+import type { StepContext } from "@/lib/ai/pipeline";
+import { AI_MODELS, DEFAULT_AI_MODEL } from "@/lib/types";
+import { checkAccess, jsonError } from "./access";
+
+const isModel = (id: string | null | undefined): id is string => !!id && AI_MODELS.some((m) => m.id === id);
+
+export function defaultModel(): string {
+  const env = process.env.APPLICABLE_MODEL?.trim();
+  return isModel(env) ? env : DEFAULT_AI_MODEL;
+}
+
+/** The user's own key (sent per request, never stored) wins over the server's. */
+export function resolveLlm(req: Request): Llm | ApiErrorBody {
+  const own = req.headers.get(HEADER_API_KEY)?.trim();
+  const apiKey = own || process.env.ANTHROPIC_API_KEY?.trim();
+  if (!apiKey) {
+    return { code: "no_api_key", message: "No Claude API key is set. Add your key in Settings to start generating." };
+  }
+  if (/\s/.test(apiKey) || apiKey.length < 20) {
+    return { code: "invalid_api_key", message: "That does not look like a Claude API key. Check it in Settings." };
+  }
+  const asked = req.headers.get(HEADER_MODEL)?.trim();
+  return createAnthropicLlm({ apiKey, model: isModel(asked) ? asked : defaultModel() });
+}
+
+const STREAM_HEADERS = {
+  "Content-Type": "application/x-ndjson; charset=utf-8",
+  "Cache-Control": "no-store, no-transform",
+  "X-Accel-Buffering": "no",
+};
+
+/**
+ * Runs a long task and streams newline-delimited JSON events: progress
+ * messages while it works, then one result or one error. A heartbeat keeps
+ * proxies from closing a quiet connection.
+ */
+export function ndjsonStream<T>(req: Request, run: (ctx: Pick<StepContext, "signal" | "progress">) => Promise<T>): Response {
+  const encoder = new TextEncoder();
+  const abort = new AbortController();
+  const onAbort = () => abort.abort();
+  req.signal.addEventListener("abort", onAbort);
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let open = true;
+      const send = (event: StreamEvent<T>) => {
+        if (!open) return;
+        try {
+          controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+        } catch {
+          open = false;
+        }
+      };
+      heartbeat = setInterval(() => send({ type: "progress", stage: "heartbeat", message: "" }), 10_000);
+      try {
+        const data = await run({ signal: abort.signal, progress: (stage, message) => send({ type: "progress", stage, message }) });
+        send({ type: "result", data });
+      } catch (err) {
+        if (!abort.signal.aborted) {
+          const body = toErrorBody(err);
+          if (body.code === "internal") console.error("[api] step failed:", err);
+          send({ type: "error", ...body });
+        }
+      } finally {
+        clearInterval(heartbeat);
+        req.signal.removeEventListener("abort", onAbort);
+        open = false;
+        try {
+          controller.close();
+        } catch {
+          /* already closed by the client */
+        }
+      }
+    },
+    cancel() {
+      clearInterval(heartbeat);
+      abort.abort();
+    },
+  });
+  return new Response(stream, { headers: STREAM_HEADERS });
+}
+
+export const BAD_REQUEST: ApiErrorBody = { code: "bad_request", message: "The request was incomplete. Reload the page and try again." };
+
+/** A POST handler: access check, key, JSON body validation, then a streamed run. */
+export function streamRoute<I, O>(schema: z.ZodType<I>, run: (ctx: StepContext, input: I) => Promise<O>) {
+  return async function POST(req: Request): Promise<Response> {
+    const denied = checkAccess(req);
+    if (denied) return jsonError(denied);
+    const llm = resolveLlm(req);
+    if ("code" in llm) return jsonError(llm);
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return jsonError(BAD_REQUEST);
+    }
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return jsonError(BAD_REQUEST);
+    return ndjsonStream(req, (s) => run({ llm, ...s }, parsed.data));
+  };
+}

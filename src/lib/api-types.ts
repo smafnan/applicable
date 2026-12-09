@@ -106,7 +106,11 @@ export type JobAnalyzeResponse = JobAnalysis;
 export interface ProfileParseTextRequest {
   text: string;
 }
-export type ProfileParseResponse = MasterProfile;
+export interface ProfileParseResponse {
+  profile: MasterProfile;
+  /** Things the user should double-check after the import. */
+  warnings: string[];
+}
 
 /* ---------------- POST /api/match (stream) ---------------- */
 
@@ -146,6 +150,8 @@ export interface CoverLetterRequest {
 }
 export interface CoverLetterResponse {
   coverLetter: CoverLetter;
+  /** Truthfulness flags for the letter (locations start with "Cover letter"). */
+  integrity: IntegrityFlag[];
 }
 
 /* ---------------- POST /api/design/analyze (stream) ----------------
