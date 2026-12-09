@@ -550,7 +550,8 @@ const sameLocation = (a: string, b: string) => {
   return norm(a) === norm(b);
 };
 
-function auditFlags(issues: AuditOut["issues"], reviewText: string, existing: IntegrityFlag[]): IntegrityFlag[] {
+/** The audit's findings about one document (`doc`) as flags. */
+function auditFlags(issues: AuditOut["issues"], reviewText: string, existing: IntegrityFlag[], doc: "resume" | "letter"): IntegrityFlag[] {
   const flat = squash(reviewText);
   const out: IntegrityFlag[] = [];
   for (const issue of issues) {
@@ -570,6 +571,7 @@ function auditFlags(issues: AuditOut["issues"], reviewText: string, existing: In
       suggestion: cleanLine(issue.fix),
       source: "ai",
       dismissed: false,
+      doc,
     });
   }
   return out;
@@ -655,7 +657,7 @@ async function auditResume(ctx: StepContext, req: TailorRequest, now: Date, ev: 
       const { value, ms } = await timed(ctx, () =>
         ask(ctx, { step: "tailor-audit", system: AUDIT_SYSTEM, user: [{ type: "text", text: auditCvUser(req, now, reviewText) }], schema: auditOut, effort: "medium", maxTokens: 32000 }),
       );
-      return { flags: auditFlags(value.issues, reviewText, ev.flags), ms };
+      return { flags: auditFlags(value.issues, reviewText, ev.flags, "resume"), ms };
     } catch (err) {
       // The deterministic checks still stand; only a cancelled request stops the run.
       if (ctx.signal?.aborted) throw err;
@@ -836,7 +838,7 @@ export async function writeCoverLetter(ctx: StepContext, req: CoverLetterRequest
             maxTokens: 24000,
           }),
         );
-        return { flags: auditFlags(value.issues, reviewText, existing), ms };
+        return { flags: auditFlags(value.issues, reviewText, existing, "letter"), ms };
       } catch (err) {
         if (ctx.signal?.aborted) throw err;
       }

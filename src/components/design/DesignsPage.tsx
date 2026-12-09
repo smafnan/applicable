@@ -12,7 +12,7 @@ import { api, isAbort } from "@/lib/api-client";
 import { DEFAULT_DESIGN_ID, PRESET_DESIGNS, isPresetId } from "@/lib/design/presets";
 import { SAMPLE_COVER_LETTER, SAMPLE_RESUME } from "@/lib/design/sample";
 import type { DesignSpec } from "@/lib/design/spec";
-import { useAiStatus } from "@/lib/hooks/use-ai-status";
+import { missingSetup, useAiStatus } from "@/lib/hooks/use-ai-status";
 import { isProfileUsable, newId, profileToResume } from "@/lib/resume";
 import { useAppStore, useHydrated } from "@/lib/store";
 import { AtsSafety, DesignGallery } from "./DesignGallery";
@@ -185,7 +185,11 @@ export function DesignsPage() {
             </p>
           </div>
           <div className="space-y-3">
-            {ai.ready === false ? <Callout variant="warning">Connect Claude in Settings to analyse a sample.</Callout> : null}
+            {missingSetup(ai) === "code" ? (
+              <Callout variant="warning">Enter your access code in Settings to analyse a sample.</Callout>
+            ) : ai.ready === false ? (
+              <Callout variant="warning">Connect Claude in Settings to analyse a sample.</Callout>
+            ) : null}
             <FileDrop
               value={file}
               onChange={(f) => {

@@ -28,12 +28,13 @@ import {
 } from "@/components/ui";
 import { scoreResume } from "@/lib/ats";
 import { resolveDesign } from "@/lib/design/presets";
-import { useAiStatus } from "@/lib/hooks/use-ai-status";
+import { useAiStatus, type AiStatus } from "@/lib/hooks/use-ai-status";
 import { isProfileUsable } from "@/lib/resume";
 import { useAppStore, useHydrated } from "@/lib/store";
 import { APPLICATION_STATUSES, type Application, type ApplicationStatus } from "@/lib/types";
 import { cn, countWords, formatRelativeTime, hostnameOf, looksLikeUrl } from "@/lib/utils";
 import { useStatusFilter } from "./filter";
+import { connectStep } from "./setup";
 
 const STATUS_TONE: Record<ApplicationStatus, BadgeProps["tone"]> = {
   draft: "neutral",
@@ -91,10 +92,11 @@ function Composer() {
   );
 }
 
-function SetupSteps({ profileReady, aiReady }: { profileReady: boolean; aiReady: boolean | null }) {
+function SetupSteps({ profileReady, ai }: { profileReady: boolean; ai: AiStatus }) {
+  const connect = connectStep(ai);
   const steps = [
     { done: profileReady, title: "Add your CV once", text: "Upload a PDF or Word file. It becomes your master profile — the single source of truth every application is written from.", href: "/profile", cta: "Add my CV" },
-    { done: aiReady !== false, title: "Connect Claude", text: "Add an API key so Applicable can read postings and draft for you. It stays in this browser.", href: "/settings", cta: "Connect" },
+    { done: connect.done, title: "Connect Claude", text: connect.text, href: "/settings", cta: connect.cta ?? "Open settings" },
     { done: false, title: "Paste a job", text: "Get a tailored CV and cover letter, an ATS match score, and an accuracy check on every claim.", href: "/new", cta: "Start" },
   ];
   const current = steps.findIndex((s) => !s.done);
@@ -217,7 +219,7 @@ export function Dashboard() {
           </p>
         </div>
         <Composer />
-        {needsSetup ? <SetupSteps profileReady={profileReady} aiReady={ai.ready} /> : null}
+        {needsSetup ? <SetupSteps profileReady={profileReady} ai={ai} /> : null}
       </section>
 
       <section className="space-y-5">

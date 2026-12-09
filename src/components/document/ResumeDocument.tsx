@@ -6,7 +6,7 @@ import { DEFAULT_SIDEBAR_BLOCKS, type DesignSpec, type SidebarBlock } from "@/li
 import { PAGE_MM, skillSeparator, specClassNames, specToCssVars } from "@/lib/design/vars";
 import { customIdOf, isCustomKey, sectionTitle, visibleSections } from "@/lib/resume";
 import type { ResumeDoc, SectionKey } from "@/lib/types";
-import { Bullets, ContactList, DocHeader, EntryHead, Photo, contactItems, type DateMode } from "./parts";
+import { Bullets, CONTACT_ICON, ContactList, DocHeader, EntryHead, Photo, contactItems, type ContactLine, type DateMode } from "./parts";
 import { Unit } from "./units";
 
 const range = (start: string, end: string) => {
@@ -216,10 +216,25 @@ function Section(props: SectionProps) {
 }
 
 /** About how many characters of body text fit on one line of the sidebar. */
-function sideFitChars(design: DesignSpec): number {
+export function sideFitChars(design: DesignSpec): number {
   const width = (PAGE_MM[design.page.size].width * design.layout.sidebarWidth) / 100 - 2 * design.page.margin * 0.7 - (design.header.contactIcons ? 4.4 : 0);
   const fontMm = design.fonts.baseSize * 0.95 * 0.3528;
   return Math.max(12, Math.floor(width / (fontMm * 0.57)));
+}
+
+/**
+ * The room for a contact item on one line of the sidebar, for contactFit to
+ * weigh by the body font's own letter widths. The sidebar's content box is
+ * its width less its padding on both sides (document.css: --cv-side-pad),
+ * its text is 0.95 of the body size, and an icon is 0.95em wide plus a
+ * 3.5pt gap (CONTACT_ICON).
+ */
+export function sideContactLine(design: DesignSpec): ContactLine {
+  const content = (PAGE_MM[design.page.size].width * design.layout.sidebarWidth) / 100 - 2 * design.page.margin * 0.7;
+  const fontMm = design.fonts.baseSize * 0.95 * (25.4 / 72);
+  const icons = design.header.contactIcons;
+  const room = (content - (icons ? CONTACT_ICON.gapPt * (25.4 / 72) : 0)) / fontMm;
+  return { room: Math.max(0, room), icon: icons ? CONTACT_ICON.em : 0, font: design.fonts.body };
 }
 
 export interface ResumeDocumentProps {
@@ -266,7 +281,7 @@ export function ResumeDocument({ resume, design }: ResumeDocumentProps) {
                   <span>{design.content.sectionTitles.contact?.trim() || "Contact"}</span>
                 </Unit>
                 <Unit id="contact">
-                  <ContactList contact={resume.contact} icons={design.header.contactIcons} fitChars={sideFitChars(design)} />
+                  <ContactList contact={resume.contact} icons={design.header.contactIcons} fitChars={sideFitChars(design)} line={sideContactLine(design)} />
                 </Unit>
               </section>
             ) : null}

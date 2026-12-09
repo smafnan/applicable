@@ -5,6 +5,7 @@
  */
 import { api, isAbort } from "@/lib/api-client";
 import { ApiError, type ApiErrorBody } from "@/lib/api-types";
+import { resumeLocations } from "@/lib/ats/locations";
 import type { DesignSpec } from "@/lib/design/spec";
 import { sameValue } from "@/lib/store";
 import type { Application, CoverLetter, GenerationOptions, IntegrityFlag, JobAnalysis, KeywordMatch, MasterProfile, ResumeDoc } from "@/lib/types";
@@ -37,7 +38,30 @@ export interface GenerateResult {
   letterError?: ApiErrorBody;
 }
 
-export const isLetterFlag = (flag: IntegrityFlag) => flag.location.toLowerCase().startsWith("cover letter");
+/** A location compared loosely: case, spacing and the separator (the AI audit may write ">" for "›") do not matter. */
+const loose = (s: string) => s.replace(/\s*(?:›|»|>|\||:)\s*/g, " › ").replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Whether `location` is the place `place` or a part of it: "… › Paragraph 1 › bullet 2" is, "… › paragraph 12" is not. */
+const within = (location: string, place: string) => location.startsWith(place) && !/[\p{L}\p{N}]/u.test(location.charAt(place.length));
+
+/**
+ * Whether a flag is about the cover letter rather than the CV. A flag records
+ * the document it was found in (`doc`): its location cannot tell, since a CV
+ * section may be called "Cover letter" too ("Cover letter › Highlights ›
+ * bullet 1"). A flag stored before that was recorded is filed by its
+ * location: the letter's start with "Cover letter" ("Cover letter ›
+ * paragraph 2"). Given the CV it was about, one that names an item of the
+ * CV's own custom sections stays with the CV.
+ */
+export function isLetterFlag(flag: IntegrityFlag, resume?: ResumeDoc): boolean {
+  if (flag.doc) return flag.doc === "letter";
+  const location = loose(flag.location);
+  if (!location.startsWith("cover letter")) return false;
+  return !resume || !resumeLocations(resume).custom.some((items) => items.some((item) => within(location, loose(item))));
+}
+
+/** The flags with the document they were found in recorded. */
+const about = (doc: "resume" | "letter", flags: IntegrityFlag[]): IntegrityFlag[] => flags.map((f) => (f.doc === doc ? f : { ...f, doc }));
 
 export async function generateDocuments(args: GenerateArgs): Promise<GenerateResult> {
   const { profile, analysis, matches, options, design, parts, signal, onProgress } = args;
@@ -52,7 +76,7 @@ export async function generateDocuments(args: GenerateArgs): Promise<GenerateRes
     );
     resume = tailored.resume;
     result.resume = tailored.resume;
-    result.integrity.push(...tailored.integrity);
+    result.integrity.push(...about("resume", tailored.integrity));
     result.notes = tailored.notes;
   }
 
@@ -63,7 +87,7 @@ export async function generateDocuments(args: GenerateArgs): Promise<GenerateRes
         { signal, onProgress: (stage, message) => onProgress?.("letter", stage, message) },
       );
       result.coverLetter = letter.coverLetter;
-      result.integrity.push(...letter.integrity);
+      result.integrity.push(...about("letter", letter.integrity));
       result.notes = [...result.notes, ...(letter.notes ?? [])];
     } catch (err) {
       // Without a new CV there is nothing to keep; a cancelled run is not a failure.
@@ -75,9 +99,12 @@ export async function generateDocuments(args: GenerateArgs): Promise<GenerateRes
   return result;
 }
 
-/** Merges fresh flags into an application's list, replacing the ones for the regenerated documents. */
-export function mergeIntegrity(previous: IntegrityFlag[], fresh: IntegrityFlag[], parts: { resume: boolean; letter: boolean }): IntegrityFlag[] {
-  const kept = previous.filter((f) => (isLetterFlag(f) ? !parts.letter : !parts.resume));
+/**
+ * Merges fresh flags into an application's list, replacing the ones for the
+ * regenerated documents. `resume` is the CV the previous flags were about.
+ */
+export function mergeIntegrity(previous: IntegrityFlag[], fresh: IntegrityFlag[], parts: { resume: boolean; letter: boolean }, resume?: ResumeDoc): IntegrityFlag[] {
+  const kept = previous.filter((f) => (isLetterFlag(f, resume) ? !parts.letter : !parts.resume));
   return [...kept, ...fresh];
 }
 
@@ -116,14 +143,14 @@ export function applyRegenerated(
   if (result.coverLetter && !letter) kept.push("letter");
   // No draft is applied, but the options chosen for the run are still saved.
   if (!resume && !letter) return { app: withOptions(app, options), kept };
-  const fresh = result.integrity.filter((f) => (isLetterFlag(f) ? letter : resume));
+  const fresh = result.integrity.filter((f) => (isLetterFlag(f, result.resume ?? app.resume) ? letter : resume));
   return {
     app: {
       ...app,
       options,
       resume: resume && result.resume ? result.resume : app.resume,
       coverLetter: letter && result.coverLetter ? result.coverLetter : app.coverLetter,
-      integrity: mergeIntegrity(app.integrity, fresh, { resume, letter }),
+      integrity: mergeIntegrity(app.integrity, fresh, { resume, letter }, app.resume),
       notes: result.notes.length ? result.notes.join("\n") : app.notes,
     },
     kept,

@@ -13,6 +13,13 @@ const textBody = z.object({ text: z.string().min(1).max(400_000) });
 
 const FILE_TOO_LARGE = "That file is larger than 10 MB. Upload a smaller version.";
 
+/** What the model's failures mean for a CV import (only the CV is sent). */
+const WORDING = {
+  truncated: "This CV is too long to read in one go. Try a shorter file, or paste just the main sections.",
+  too_large: "This CV is too long for the AI model. Try a shorter file, or paste just the main sections.",
+  refused: "The AI declined to read this CV. Check it for anything unusual and try again.",
+};
+
 /** Accepts a CV as an uploaded file (multipart "file") or as pasted text (JSON {text}). */
 export async function POST(req: Request): Promise<Response> {
   const arrived = Date.now();
@@ -51,5 +58,5 @@ export async function POST(req: Request): Promise<Response> {
   }
   // The upload, the wait for a parser slot and the parse have used part of the
   // route's time: plan the model's time from what is left.
-  return ndjsonStream(req, (s) => parseProfile({ llm, ...s }, input), maxDuration - (Date.now() - arrived) / 1000);
+  return ndjsonStream(req, (s) => parseProfile({ llm, ...s }, input), maxDuration - (Date.now() - arrived) / 1000, WORDING);
 }

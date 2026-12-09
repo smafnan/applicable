@@ -427,6 +427,12 @@ export const integrityFlagSchema = z.object({
   source: z.enum(["deterministic", "ai"]).default("deterministic"),
   /** User acknowledged/dismissed the flag. */
   dismissed: z.boolean().default(false),
+  /**
+   * The document the flag was found in. Set by the checks themselves, since a
+   * CV section may be called "Cover letter" too. Flags stored before it was
+   * recorded have none and are filed by their location (see isLetterFlag).
+   */
+  doc: z.enum(["resume", "letter"]).optional().catch(undefined),
 });
 export type IntegrityFlag = z.infer<typeof integrityFlagSchema>;
 

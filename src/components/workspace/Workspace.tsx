@@ -172,8 +172,10 @@ function WorkspaceInner({ app }: { app: Application }) {
     // ("you serve 2,000 hospitals") and the role's name apart from claims.
     const opts = { keywords, matches: app.matches, jobTitle: app.analysis.title };
     const letterOpts = { ...opts, jobText: app.job.rawText.trim() || analysisText(app.analysis) };
-    const cv = [...(profile ? live(checkIntegrity(deferredResume, profile, opts)) : []), ...still(storedAi.filter((f) => !isLetterFlag(f)), cvText)];
-    const lt = deferredLetter ? [...(profile ? live(checkCoverLetterIntegrity(deferredLetter, profile, letterOpts)) : []), ...still(storedAi.filter(isLetterFlag), letterText)] : [];
+    // A CV section may be called "Cover letter": the CV tells an old flag of its own apart from the letter's.
+    const aboutLetter = (f: IntegrityFlag) => isLetterFlag(f, deferredResume);
+    const cv = [...(profile ? live(checkIntegrity(deferredResume, profile, opts)) : []), ...still(storedAi.filter((f) => !aboutLetter(f)), cvText)];
+    const lt = deferredLetter ? [...(profile ? live(checkCoverLetterIntegrity(deferredLetter, profile, letterOpts)) : []), ...still(storedAi.filter(aboutLetter), letterText)] : [];
     return { cvFlags: uniqueFlags(cv), letterFlags: uniqueFlags(lt) };
   }, [app.integrity, app.matches, app.analysis, app.job.rawText, deferredResume, deferredLetter, keywords, profile]);
 

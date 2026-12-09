@@ -134,6 +134,7 @@ export interface TailorRequest {
 }
 export interface TailorResponse {
   resume: ResumeDoc;
+  /** Truthfulness flags for the CV: each has doc "resume". */
   integrity: IntegrityFlag[];
   /** Short notes on what was emphasised/changed and why. */
   notes: string[];
@@ -150,7 +151,7 @@ export interface CoverLetterRequest {
 }
 export interface CoverLetterResponse {
   coverLetter: CoverLetter;
-  /** Truthfulness flags for the letter (locations start with "Cover letter"). */
+  /** Truthfulness flags for the letter: each has doc "letter", and its location starts with "Cover letter". */
   integrity: IntegrityFlag[];
   /** Notes for the candidate, e.g. that the AI fact-check did not finish. */
   notes?: string[];

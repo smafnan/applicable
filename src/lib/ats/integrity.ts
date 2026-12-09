@@ -55,14 +55,15 @@ function hash(s: string): string {
   return (h >>> 0).toString(36);
 }
 
-function finish(flags: Flag[]): IntegrityFlag[] {
+/** The flags of one document, with ids, without repeats, most serious first. */
+function finish(flags: Flag[], doc: "resume" | "letter"): IntegrityFlag[] {
   const seen = new Set<string>();
   const out: IntegrityFlag[] = [];
   for (const f of flags) {
     const id = `flag_${hash(`${f.type}|${f.location}|${f.text}`)}`;
     if (seen.has(id)) continue;
     seen.add(id);
-    out.push({ ...f, id, source: "deterministic", dismissed: false });
+    out.push({ ...f, id, source: "deterministic", dismissed: false, doc });
   }
   const rank = { high: 0, medium: 1, low: 2 };
   return out.sort((a, b) => rank[a.severity] - rank[b.severity]);
@@ -817,9 +818,17 @@ function factFlags(resume: ResumeDoc, profile: MasterProfile, locs: ResumeLocati
     else changed(at(locs.projects[i], "Name"), "Project name", x.name, p.name);
   });
   resume.languages.forEach((x, i) => {
-    const p = profile.languages.find((e) => e.id === x.id) ?? profile.languages.find((e) => norm(e.language) === norm(x.language));
-    if (!p) unknown("Languages", x.language, "language");
-    else changed(at(locs.languages[i], "Level"), `${p.language} level`, x.proficiency, p.proficiency);
+    const byId = profile.languages.find((e) => e.id === x.id);
+    const byName = profile.languages.find((e) => norm(e.language) === norm(x.language));
+    // An entry retyped in place as another language of the profile is that language, not a renamed one.
+    const p = byId && norm(byId.language) === norm(x.language) ? byId : (byName ?? byId);
+    if (!p) {
+      unknown("Languages", x.language, "language");
+      return;
+    }
+    // Matched by id, so a language renamed in the CV ("German" to "Japanese") is caught here.
+    changed(at(locs.languages[i], "Language"), "Language", x.language, p.language);
+    changed(at(locs.languages[i], "Level"), `${p.language} level`, x.proficiency, p.proficiency);
   });
   return flags;
 }
@@ -1082,7 +1091,7 @@ export function checkIntegrity(resume: ResumeDoc, profile: MasterProfile, opts: 
     ...numberFlags(fragments, known),
     ...skillFlags(resume, ctx, locs),
     ...gapFlags(fragments, ctx),
-  ]);
+  ], "resume");
 }
 
 export function checkCoverLetterIntegrity(letter: CoverLetter, profile: MasterProfile, opts: IntegrityOptions = {}): IntegrityFlag[] {
@@ -1094,5 +1103,5 @@ export function checkCoverLetterIntegrity(letter: CoverLetter, profile: MasterPr
   const fragments = letter.paragraphs
     .map((text, i): Fragment => ({ location: `Cover letter › paragraph ${i + 1}`, text, titleExempt: true }))
     .filter((f) => f.text.trim());
-  return finish([...numberFlags(fragments, known, posting), ...gapFlags(fragments, ctx)]);
+  return finish([...numberFlags(fragments, known, posting), ...gapFlags(fragments, ctx)], "letter");
 }

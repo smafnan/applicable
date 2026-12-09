@@ -24,7 +24,7 @@ export interface ResumeLocations {
   education: string[];
   projects: string[];
   certifications: string[];
-  /** "Languages › German" (a fact flag on its level adds "› Level"). */
+  /** "Languages › German" (a fact flag adds its field: "› Language" for the name, "› Level"). */
   languages: string[];
   /** One per skills group: "Skills › Tools", or "Skills" for a group without a name. */
   skills: string[];

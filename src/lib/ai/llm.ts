@@ -113,6 +113,26 @@ export function readStructuredMessage<T>(message: FinishedMessage, schema: z.Zod
 }
 
 const TOO_SLOW = "The AI took too long to answer. Please try again.";
+const STOPPED = "The Claude API stopped before finishing its answer. Please try again.";
+const CONNECTION_LOST = "The connection to the Claude API was lost while the answer was being written. Please try again.";
+
+/** Least time a second attempt needs to be worth starting after a failure mid-answer. */
+const MIN_RETRY_MS = 15_000;
+
+/**
+ * Whether an attempt failed after the API had started answering, in a way
+ * that sending the whole call again may fix: the connection dropped, the
+ * stream ended early, or the API reported overload or a server error inside
+ * the stream. A structured answer is all-or-nothing, so a repeat is safe.
+ * Errors before the response headers are left to the SDK's own retries.
+ */
+function failedMidAnswer(err: unknown, connected: boolean): boolean {
+  if (!connected || !(err instanceof Error)) return false;
+  if (err.constructor === Anthropic.AnthropicError) return true;
+  if (err instanceof Anthropic.APIConnectionError) return !(err instanceof Anthropic.APIConnectionTimeoutError);
+  // An error event inside the stream has no HTTP status; its type says what happened.
+  return err instanceof Anthropic.APIError && err.status === undefined && (err.type === "overloaded_error" || err.type === "api_error");
+}
 
 export function createAnthropicLlm(opts: {
   apiKey: string;
@@ -120,11 +140,14 @@ export function createAnthropicLlm(opts: {
   fetch?: typeof fetch;
   /** Whose key this is: the user's own (from Settings) or the one the app was deployed with. */
   keySource?: "user" | "server";
+  /** Least time left in the call's limit for a second attempt after a failure mid-answer (ms). Tests lower it. */
+  minRetryMs?: number;
 }): Llm {
   const client = new Anthropic({ apiKey: opts.apiKey, maxRetries: 2, timeout: 290_000, ...(opts.fetch ? { fetch: opts.fetch } : {}) });
   // If the model declines a request for policy reasons, let the API retry on its
   // default substitute model rather than failing the step.
   const useFallbacks = process.env.APPLICABLE_DISABLE_FALLBACKS !== "1" && !opts.model.includes("haiku");
+  const minRetryMs = opts.minRetryMs ?? MIN_RETRY_MS;
 
   return {
     model: opts.model,
@@ -142,32 +165,59 @@ export function createAnthropicLlm(opts: {
       };
       // The SDK's own timeout covers each attempt only until the response
       // headers arrive. The time limit also has to cover retries and a stream
-      // that stops sending halfway, so the whole call is aborted at the limit.
+      // that stops sending halfway, so the whole call, both attempts included,
+      // is aborted at the limit.
+      const started = Date.now();
+      const deadline = req.timeoutMs ? started + req.timeoutMs : undefined;
       const limit = req.timeoutMs ? AbortSignal.timeout(req.timeoutMs) : undefined;
       const signal = limit && req.signal ? AbortSignal.any([req.signal, limit]) : (limit ?? req.signal);
-      const options = { signal, ...(req.timeoutMs ? { timeout: req.timeoutMs, maxRetries: req.timeoutMs < 120_000 ? 0 : 1 } : {}) };
-      let message: FinishedMessage;
-      try {
-        if (useFallbacks) {
-          const stream = client.beta.messages.stream({ ...base, betas: [FALLBACK_BETA], fallbacks: "default" }, options);
-          message = (await stream.finalMessage()) as unknown as FinishedMessage;
-        } else {
-          const stream = client.messages.stream(base, options);
-          message = (await stream.finalMessage()) as unknown as FinishedMessage;
+
+      /** One attempt; `connected` says whether the API had sent its response headers when it failed. */
+      const attempt = async (): Promise<{ message: FinishedMessage } | { error: unknown; connected: boolean }> => {
+        const left = deadline === undefined ? undefined : Math.max(1, deadline - Date.now());
+        const options = { signal, ...(left !== undefined ? { timeout: left, maxRetries: left < 120_000 ? 0 : 1 } : {}) };
+        let connected = false;
+        const onConnect = () => {
+          connected = true;
+        };
+        try {
+          const message = useFallbacks
+            ? await client.beta.messages.stream({ ...base, betas: [FALLBACK_BETA], fallbacks: "default" }, options).on("connect", onConnect).finalMessage()
+            : await client.messages.stream(base, options).on("connect", onConnect).finalMessage();
+          return { message: message as unknown as FinishedMessage };
+        } catch (error) {
+          return { error, connected };
         }
-      } catch (err) {
+      };
+
+      let result = await attempt();
+      if ("error" in result) {
+        const elapsed = Date.now() - started;
+        const left = deadline === undefined ? Infinity : deadline - Date.now();
+        // Once, only if nobody cancelled and the limit leaves at least as long
+        // as the first attempt ran (the answer needs more than that).
+        if (failedMidAnswer(result.error, result.connected) && !signal?.aborted && left >= Math.max(minRetryMs, elapsed)) {
+          result = await attempt();
+        }
+      }
+      if ("error" in result) {
+        const { error: err, connected } = result;
         if (limit?.aborted && !req.signal?.aborted) throw new AiError("timeout", TOO_SLOW, { cause: err });
         if (opts.keySource === "server" && err instanceof Anthropic.AuthenticationError) {
           throw new AiError("invalid_api_key", "This app’s own Claude API key was rejected. Add your own key in Settings, or ask whoever runs this app to check its key.", { cause: err });
         }
         // A plain AnthropicError (not an API error) means the stream ended
-        // without a complete message, e.g. the connection closed halfway.
+        // without a complete message.
         if (err instanceof Error && err.constructor === Anthropic.AnthropicError) {
-          throw new AiError("overloaded", "The Claude API stopped before finishing its answer. Please try again.", { cause: err });
+          throw new AiError("overloaded", STOPPED, { cause: err });
+        }
+        // The API was reached and had started answering: this is not "could not reach".
+        if (connected && err instanceof Anthropic.APIConnectionError && !(err instanceof Anthropic.APIConnectionTimeoutError)) {
+          throw new AiError("overloaded", CONNECTION_LOST, { cause: err });
         }
         throw err;
       }
-      return readStructuredMessage(message, req.schema);
+      return readStructuredMessage(result.message, req.schema);
     },
   };
 }

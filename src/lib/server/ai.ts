@@ -28,6 +28,13 @@ export function resolveLlm(req: Request): Llm | ApiErrorBody {
   return createAnthropicLlm({ apiKey, model: isModel(asked) ? asked : defaultModel(), keySource: own ? "user" : "server" });
 }
 
+/**
+ * Messages that replace the general ones for a route whose input they do not
+ * fit, by error code. For example, a cut-off answer generally says to shorten
+ * the job description or the profile, which is no help when importing a CV.
+ */
+export type ErrorWording = Partial<Record<ApiErrorBody["code"], string>>;
+
 const STREAM_HEADERS = {
   "Content-Type": "application/x-ndjson; charset=utf-8",
   "Cache-Control": "no-store, no-transform",
@@ -44,6 +51,7 @@ export function ndjsonStream<T>(
   run: (ctx: Pick<StepContext, "signal" | "progress" | "deadline">) => Promise<T>,
   /** The route's maxDuration in seconds: the work is planned to finish well inside it. */
   maxDurationSec = 300,
+  wording: ErrorWording = {},
 ): Response {
   const encoder = new TextEncoder();
   // Leave room for the host's own overhead and for sending the result.
@@ -72,7 +80,7 @@ export function ndjsonStream<T>(
         if (!abort.signal.aborted) {
           const body = toErrorBody(err);
           if (body.code === "internal") console.error("[api] step failed:", err);
-          send({ type: "error", ...body });
+          send({ type: "error", code: body.code, message: wording[body.code] ?? body.message });
         }
       } finally {
         clearInterval(heartbeat);
@@ -103,6 +111,8 @@ export interface StreamRouteOptions {
    * analysis with their source texts (the photo is never sent).
    */
   maxBodyBytes?: number;
+  /** Messages for this route's input, in place of the general ones. */
+  wording?: ErrorWording;
 }
 
 /** Refusal for a JSON body over the route's limit. */
@@ -112,7 +122,7 @@ export const BODY_TOO_LARGE = "This request is too large to send. Shorten the te
 export function streamRoute<I, O>(
   schema: z.ZodType<I>,
   run: (ctx: StepContext, input: I) => Promise<O>,
-  { maxDurationSec = 300, maxBodyBytes = 8 * MB }: StreamRouteOptions = {},
+  { maxDurationSec = 300, maxBodyBytes = 8 * MB, wording }: StreamRouteOptions = {},
 ) {
   return async function POST(req: Request): Promise<Response> {
     const denied = checkAccess(req);
@@ -127,6 +137,6 @@ export function streamRoute<I, O>(
     }
     const parsed = schema.safeParse(body);
     if (!parsed.success) return jsonError(BAD_REQUEST);
-    return ndjsonStream(req, (s) => run({ llm, ...s }, parsed.data), maxDurationSec);
+    return ndjsonStream(req, (s) => run({ llm, ...s }, parsed.data), maxDurationSec, wording);
   };
 }

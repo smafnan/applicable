@@ -373,6 +373,20 @@ describe("AI fact-check", () => {
     expect(res.integrity.some((f) => f.source === "ai" && f.location.startsWith("Awards"))).toBe(true);
   });
 
+  it("records that findings in a CV section called “Cover letter” are about the CV (follow-up 14)", async () => {
+    const titled: MasterProfile = { ...p, custom: [{ id: "sec_1", title: "Cover letter", items: [{ id: "item_1", heading: "Highlights", subheading: "", date: "", bullets: ["Recognised for dashboard work."] }] }] };
+    const draft: TailorOut = { ...goodDraft, customSections: [{ id: "sec_1", include: true, items: [{ id: "item_1", include: true, bullets: ["Recognised company-wide for leading the enterprise analytics transformation."] }] }] };
+    const { llm } = fakeLlm({
+      "tailor-draft": draft,
+      "tailor-audit": { issues: [issue("Cover letter › Highlights › bullet 1", "leading the enterprise analytics transformation")] },
+      "tailor-revise": draft,
+    });
+    const res = await tailorResume({ llm, now: NOW }, { ...req, profile: titled, matches: matchProfileKeywords(titled, a.keywords) });
+    const ai = res.integrity.filter((f) => f.source === "ai");
+    expect(ai.map((f) => [f.location, f.doc])).toEqual([["Cover letter › Highlights › bullet 1", "resume"]]);
+    expect(res.integrity.every((f) => f.doc === "resume")).toBe(true);
+  });
+
   it("fact-checks the cover letter and keeps unresolved findings as flags", async () => {
     const body = (n: number) => Array(n).fill("I built Tableau dashboards with SQL and Python for the sales team at Acme Corp").join(". ") + ".";
     const letter = {
@@ -388,6 +402,7 @@ describe("AI fact-check", () => {
     expect(calls.map((c) => c.step)).toContain("cover-audit");
     expect(calls.find((c) => c.step === "cover-revise")!.text).toContain("at Acme I led the analytics function");
     expect(res.integrity.some((f) => f.source === "ai" && f.location === "Cover letter › paragraph 1")).toBe(true);
+    expect(res.integrity.every((f) => f.doc === "letter")).toBe(true);
     expect(calls.every((c) => !c.text.includes("sam@example.com") && !c.text.includes("555 010"))).toBe(true);
   });
 });

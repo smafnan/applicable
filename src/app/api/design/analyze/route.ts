@@ -11,6 +11,13 @@ type Media = "application/pdf" | "image/png" | "image/jpeg" | "image/webp";
 
 const FILE_TOO_LARGE = "That file is larger than 10 MB. Upload a smaller version.";
 
+/** What the model's failures mean for a design sample (only the file is sent). */
+const WORDING = {
+  truncated: "This sample is too long to analyse in one go. Try a single-page sample, or an image of one page.",
+  too_large: "This sample is too large for the AI model. Try a single-page sample, or an image of one page.",
+  refused: "The AI declined to analyse this sample. Try a different file.",
+};
+
 /** Identify the file by its first bytes: the browser's declared type is not trusted. */
 function sniff(data: Uint8Array): Media | null {
   const head = String.fromCharCode(...data.subarray(0, 12));
@@ -42,10 +49,15 @@ export async function POST(req: Request): Promise<Response> {
   if (!mediaType) {
     return jsonError({ code: "unsupported_file", message: "Upload the sample as a PDF or as an image (PNG, JPG or WEBP). For a Word file, save it as PDF first." });
   }
-  return ndjsonStream(req, async (s) => {
-    // Measurements from the PDF itself complement what the model sees. They are
-    // taken in a worker with a time limit; a PDF that cannot be measured gets none.
-    const hints = mediaType === "application/pdf" ? await pdfLayoutHintsInWorker(data, s.signal) : null;
-    return analyzeDesign({ llm, ...s }, { base64: Buffer.from(data).toString("base64"), mediaType, hints });
-  });
+  return ndjsonStream(
+    req,
+    async (s) => {
+      // Measurements from the PDF itself complement what the model sees. They are
+      // taken in a worker with a time limit; a PDF that cannot be measured gets none.
+      const hints = mediaType === "application/pdf" ? await pdfLayoutHintsInWorker(data, s.signal) : null;
+      return analyzeDesign({ llm, ...s }, { base64: Buffer.from(data).toString("base64"), mediaType, hints });
+    },
+    maxDuration,
+    WORDING,
+  );
 }
