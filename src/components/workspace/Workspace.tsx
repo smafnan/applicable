@@ -52,6 +52,7 @@ import {
 import { ApiError } from "@/lib/api-types";
 import { isAbort } from "@/lib/api-client";
 import { checkCoverLetterIntegrity, checkIntegrity, coverLetterToPlainText, resumeToPlainText, scoreResume, usableKeywords } from "@/lib/ats";
+import { analysisText } from "@/lib/job-text";
 import { PRESET_DESIGNS, isPresetId, resolveDesign } from "@/lib/design/presets";
 import type { DesignSpec } from "@/lib/design/spec";
 import { buildCoverLetterDocx, buildResumeDocx } from "@/lib/export/docx";
@@ -167,11 +168,14 @@ function WorkspaceInner({ app }: { app: Application }) {
     const storedAi = app.integrity.filter((f) => f.source === "ai" && !f.dismissed);
     const live = (flags: IntegrityFlag[]) => withoutDismissed(flags, app.integrity);
     const still = (flags: IntegrityFlag[], text: string) => flags.filter((f) => f.text.trim() && text.includes(squash(f.text)));
-    const opts = { keywords, matches: app.matches };
+    // The job title and the posting let the checks tell the employer's facts
+    // ("you serve 2,000 hospitals") and the role's name apart from claims.
+    const opts = { keywords, matches: app.matches, jobTitle: app.analysis.title };
+    const letterOpts = { ...opts, jobText: app.job.rawText.trim() || analysisText(app.analysis) };
     const cv = [...(profile ? live(checkIntegrity(deferredResume, profile, opts)) : []), ...still(storedAi.filter((f) => !isLetterFlag(f)), cvText)];
-    const lt = deferredLetter ? [...(profile ? live(checkCoverLetterIntegrity(deferredLetter, profile, opts)) : []), ...still(storedAi.filter(isLetterFlag), letterText)] : [];
+    const lt = deferredLetter ? [...(profile ? live(checkCoverLetterIntegrity(deferredLetter, profile, letterOpts)) : []), ...still(storedAi.filter(isLetterFlag), letterText)] : [];
     return { cvFlags: uniqueFlags(cv), letterFlags: uniqueFlags(lt) };
-  }, [app.integrity, app.matches, deferredResume, deferredLetter, keywords, profile]);
+  }, [app.integrity, app.matches, app.analysis, app.job.rawText, deferredResume, deferredLetter, keywords, profile]);
 
   const dismissFlag = (flag: IntegrityFlag) => update((a) => ({ ...a, integrity: withDismissed(a.integrity, flag) }));
 

@@ -107,7 +107,8 @@ describe("page titles", () => {
   });
 
   it("splits LinkedIn titles exactly as the previous pattern did", () => {
-    const tokens = ["Acme", "Data", " hiring ", " HIRING ", " in ", " In ", " | LinkedIn", " | linkedin", " ", "x", "in", "hiring"];
+    // "İ" lower-cases to two characters, so positions found in a lower-cased copy would be off.
+    const tokens = ["Acme", "Data", " hiring ", " HIRING ", " in ", " In ", " | LinkedIn", " | linkedin", " ", "x", "in", "hiring", "İş", "İ"];
     const next = random(7);
     for (let n = 0; n < 5000; n++) {
       const length = 1 + Math.floor(next() * 9);
@@ -117,6 +118,14 @@ describe("page titles", () => {
         .trim();
       expect(parseLinkedInTitle(title), JSON.stringify(title)).toEqual(referenceLinkedIn(title));
     }
+  });
+
+  it("reads LinkedIn titles with a Turkish dotted capital I", () => {
+    expect(parseLinkedInTitle("İş Bankası hiring İnsan Kaynakları Uzmanı in İstanbul, Türkiye | LinkedIn")).toEqual({
+      company: "İş Bankası",
+      title: "İnsan Kaynakları Uzmanı",
+      location: "İstanbul, Türkiye",
+    });
   });
 
   it("handles a huge adversarial og:title quickly", () => {
