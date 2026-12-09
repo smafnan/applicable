@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { finalizeKeywords, matchProfileKeywords } from "@/lib/ats";
-import { emptyProfile, newId } from "@/lib/resume";
+import { checkIntegrity, finalizeKeywords, matchProfileKeywords } from "@/lib/ats";
+import { emptyProfile, newId, profileToResume } from "@/lib/resume";
 import { generationOptionsSchema, jobAnalysisSchema, type JobAnalysis, type MasterProfile } from "@/lib/types";
 import type { Llm, LlmRequest } from "./llm";
-import { analyzeJob, careerYears, cleanLine, matchKeywords, parseProfile, rewriteText, tailorResume, writeCoverLetter } from "./pipeline";
+import { analyzeJob, careerYears, cleanLine, matchKeywords, parseProfile, resumeForReview, rewriteText, tailorResume, writeCoverLetter } from "./pipeline";
 import type { TailorOut } from "./schemas";
 
 const JD = `Senior Data Analyst at Northwind. You will build dashboards in Tableau and write SQL every day.
@@ -453,5 +453,48 @@ describe("privacy", () => {
     await rewriteText({ llm }, { text: "Built 14 dashboards.", kind: "bullet", instruction: "", jobTitle: "", keywords: [], factsContext: "Sam Rivera sam@example.com +1 555 010 2030\nBuilt 14 Tableau dashboards" });
     expect(calls[0].text).not.toContain("sam@example.com");
     expect(calls[0].text).not.toContain("555 010 2030");
+  });
+});
+
+describe("flag locations", () => {
+  it("labels the review the way the rule engine labels its flags, and tells apart entries with the same name", () => {
+    const p = profile();
+    p.experience.push(
+      { id: "exp_2", title: "Junior Analyst", company: "Acme Corp", location: "", startDate: "2017", endDate: "Feb 2019", description: "Reporting team", bullets: ["Cleaned survey data."] },
+      { id: "exp_3", title: "", company: "", location: "", startDate: "2016", endDate: "2017", description: "", bullets: ["Freelance reports."] },
+    );
+    p.education.push({ id: "edu_2", degree: "MSc", field: "Statistics", institution: "UT Austin", location: "", startDate: "2018", endDate: "2019", details: ["Thesis on forecasting"] });
+    p.education[0].details = ["Dean's list"];
+    p.projects = [{ id: "pr_1", name: "", role: "", url: "", startDate: "", endDate: "", description: "Side project", bullets: ["Built a scraper."], technologies: [] }];
+    p.custom = [{ id: "sec_1", title: "Awards", items: [{ id: "item_1", heading: "", subheading: "", date: "", bullets: ["Analyst of the year."] }] }];
+    const r = profileToResume(p);
+    // An invented figure in every line, so the rule engine flags every line.
+    const add = (s: string) => `${s.replace(/\.$/, "")} for 97 teams.`;
+    for (const x of r.experience) {
+      if (x.description) x.description = add(x.description);
+      x.bullets = x.bullets.map(add);
+    }
+    for (const e of r.education) e.details = e.details.map(add);
+    for (const x of r.projects) {
+      x.description = add(x.description);
+      x.bullets = x.bullets.map(add);
+    }
+    for (const s of r.custom) for (const item of s.items) item.bullets = item.bullets.map(add);
+    r.skills.push({ id: "sk_2", name: "", skills: ["Kubernetes"] });
+    const review = resumeForReview(r).split("\n");
+    const flags = checkIntegrity(r, p, { currentYear: 2026 }).filter((f) => f.type !== "changed_fact");
+    expect(flags.length).toBe(12);
+    for (const f of flags) expect(review.filter((line) => line.startsWith(`${f.location}: `))).toHaveLength(1);
+    expect(flags.map((f) => f.location)).toEqual(expect.arrayContaining([
+      "Work Experience › Acme Corp (Data Analyst) › bullet 1",
+      "Work Experience › Acme Corp (Junior Analyst) › description",
+      "Work Experience › Acme Corp (Junior Analyst) › bullet 1",
+      "Work Experience › role › bullet 1",
+      "Education › UT Austin (BSc) › detail 1",
+      "Education › UT Austin (MSc) › detail 1",
+      "Projects › project › bullet 1",
+      "Awards › item › bullet 1",
+      "Skills",
+    ]));
   });
 });

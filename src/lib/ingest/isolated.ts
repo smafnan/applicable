@@ -11,7 +11,8 @@
  * polls the worker's heap and buffer memory and terminates it past the limit.
  *
  * Each task gets a fresh worker (no state survives between files); at most
- * two parse at once and eight more may queue.
+ * two parse at once and eight more may queue, each for at most 20 s
+ * (QUEUE_WAIT_MS) before it is turned away as busy.
  *
  * The worker works in `next dev` and in `next build` + `next start` because
  * Turbopack bundles `new Worker(new URL("./file.ts", import.meta.url), {…})`
@@ -51,7 +52,10 @@ export class WorkerFailure extends Error {
   }
 }
 
-/** Limits how many workers run at once; callers past the queue limit are turned away. */
+/**
+ * Limits how many workers run at once. Callers past the queue limit, and
+ * callers that wait longer than the wait limit, are turned away ("busy").
+ */
 export interface WorkerGate {
   /** Resolves with a release function once a slot is free. */
   acquire(signal?: AbortSignal): Promise<() => void>;
@@ -59,7 +63,7 @@ export interface WorkerGate {
   readonly waiting: number;
 }
 
-export function createWorkerGate(maxRunning: number, maxWaiting: number): WorkerGate {
+export function createWorkerGate(maxRunning: number, maxWaiting: number, maxWaitMs = Infinity): WorkerGate {
   let running = 0;
   const queue: Array<() => void> = [];
   const grant = (): (() => void) => {
@@ -84,12 +88,17 @@ export function createWorkerGate(maxRunning: number, maxWaiting: number): Worker
       if (running < maxRunning) return Promise.resolve(grant());
       if (queue.length >= maxWaiting) return Promise.reject(new WorkerFailure("busy"));
       return new Promise((resolve, reject) => {
-        const onAbort = () => {
+        const leave = (reason: WorkerFailureReason) => {
           const at = queue.indexOf(take);
           if (at >= 0) queue.splice(at, 1);
-          reject(new WorkerFailure("aborted"));
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+          reject(new WorkerFailure(reason));
         };
+        const onAbort = () => leave("aborted");
+        const timer = Number.isFinite(maxWaitMs) ? setTimeout(() => leave("busy"), maxWaitMs) : undefined;
         const take = () => {
+          clearTimeout(timer);
           signal?.removeEventListener("abort", onAbort);
           resolve(grant());
         };
@@ -110,13 +119,24 @@ export interface RunOptions {
   transfer?: ArrayBuffer[];
 }
 
-const defaultGate = createWorkerGate(2, 8);
+/**
+ * How long a file or page may wait for a free slot before the request is
+ * turned away as busy (the "overloaded" error). Sized so every route that
+ * parses in a worker ends inside its maxDuration even after the longest wait:
+ * job/fetch (60 s) fetches for at most 20 s, waits at most 20 s and parses
+ * for at most 15 s; profile/parse and design/analyze (300 s) plan the model's
+ * time from what is left after the wait and the parse.
+ */
+export const QUEUE_WAIT_MS = 20_000;
+
+const defaultGate = createWorkerGate(2, 8, QUEUE_WAIT_MS);
 
 /**
  * Starts a worker with `spawn`, posts `task` to it and resolves with the
  * first message it sends back. Rejects with `WorkerFailure` when the worker
  * overruns its time limit or memory limit, exits without replying, the
- * queue is full, or `signal` aborts. The worker is always terminated.
+ * queue is full or no slot frees up in time ("busy"), or `signal` aborts.
+ * The worker is always terminated.
  */
 export async function runInWorker<R>(spawn: SpawnWorker, task: unknown, limits: WorkerLimits, options: RunOptions = {}): Promise<R> {
   const { gate = defaultGate, signal, transfer = [] } = options;
@@ -244,7 +264,8 @@ export interface IsolatedExtractOptions {
 /**
  * `extractTextFromFile` in a worker: same results and errors, plus
  * "unsupported_file" when parsing overruns its time limit, "too_large" when
- * it runs out of memory, and "overloaded" when too many files are queued.
+ * it runs out of memory, and "overloaded" when too many files are queued
+ * or no slot frees up within QUEUE_WAIT_MS.
  */
 export async function extractTextInWorker(
   data: Uint8Array,
@@ -289,8 +310,8 @@ export async function pdfLayoutHintsInWorker(data: Uint8Array, signal?: AbortSig
 
 /**
  * `extractJobFromHtml` in a worker. Errors are left to the caller to word:
- * a WorkerFailure when the page overruns its limits, or the queue is full,
- * or the request was cancelled; "crashed" also covers an unexpected parser
+ * a WorkerFailure when the page overruns its limits, the queue is full or
+ * no slot frees up in time ("busy"), or the request was cancelled; "crashed" also covers an unexpected parser
  * error, whose details go to the server log.
  */
 export async function extractJobInWorker(html: string, url: string, signal?: AbortSignal): Promise<ExtractedJob> {

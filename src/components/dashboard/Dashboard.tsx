@@ -33,7 +33,7 @@ import { isProfileUsable } from "@/lib/resume";
 import { useAppStore, useHydrated } from "@/lib/store";
 import { APPLICATION_STATUSES, type Application, type ApplicationStatus } from "@/lib/types";
 import { cn, countWords, formatRelativeTime, hostnameOf, looksLikeUrl } from "@/lib/utils";
-import { activeFilter, type StatusFilter } from "./filter";
+import { useStatusFilter } from "./filter";
 
 const STATUS_TONE: Record<ApplicationStatus, BadgeProps["tone"]> = {
   draft: "neutral",
@@ -188,7 +188,6 @@ export function Dashboard() {
   const profile = useAppStore((s) => s.profile);
   const applications = useAppStore((s) => s.applications);
   const ai = useAiStatus();
-  const [chosenFilter, setFilter] = useState<StatusFilter>("all");
   const [toDelete, setToDelete] = useState<Application | null>(null);
 
   const profileReady = isProfileUsable(profile);
@@ -198,7 +197,7 @@ export function Dashboard() {
     for (const a of applications) map.set(a.status, (map.get(a.status) ?? 0) + 1);
     return map;
   }, [applications]);
-  const filter = activeFilter(chosenFilter, counts);
+  const [filter, setFilter] = useStatusFilter(counts);
   const visible = useMemo(
     () => [...applications].filter((a) => filter === "all" || a.status === filter).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [applications, filter],

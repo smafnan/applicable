@@ -12,6 +12,7 @@
  */
 import { EMAIL_PLACEHOLDER, PHONE_PLACEHOLDER, redactContacts } from "@/lib/privacy";
 import type { ContactInfo, CoverLetter, IntegrityFlag, JobKeyword, KeywordMatch, MasterProfile, ResumeDoc } from "@/lib/types";
+import { at, resumeLocations, type ResumeLocations } from "./locations";
 import { findKeyword, indexText, samePhrase, type TextIndex } from "./match";
 import { phraseKey, prepareText, tokenizeDetailed, tokenizePrepared, type Tok } from "./normalize";
 import { expandVariants } from "./synonyms";
@@ -740,9 +741,15 @@ export function dateKey(date: string): string {
   return month ? `${year}-${month}` : year;
 }
 
-function factFlags(resume: ResumeDoc, profile: MasterProfile): Flag[] {
+/**
+ * Facts the CV states differently from the profile. Each flag is about one
+ * field and its location ends with that field ("Contact › Phone",
+ * "Work Experience › Acme Corp › Start date"), so two fields blanked to
+ * "(empty)" are two flags, each dismissed on its own.
+ */
+function factFlags(resume: ResumeDoc, profile: MasterProfile, locs: ResumeLocations): Flag[] {
   const flags: Flag[] = [];
-  const changed = (location: string, field: string, now: string, was: string, isDate = false) => {
+  const changed = (location: string, label: string, now: string, was: string, isDate = false) => {
     const same = isDate ? dateKey(now) === dateKey(was) : norm(now) === norm(was);
     if (same) return;
     flags.push({
@@ -750,7 +757,7 @@ function factFlags(resume: ResumeDoc, profile: MasterProfile): Flag[] {
       type: "changed_fact",
       location,
       text: now || "(empty)",
-      reason: `${field} differs from your profile (“${was || "empty"}”).`,
+      reason: `${label} differs from your profile (“${was || "empty"}”).`,
       suggestion: `Restore “${was}”, or update your profile if the profile is the one that is wrong.`,
     });
   };
@@ -764,56 +771,56 @@ function factFlags(resume: ResumeDoc, profile: MasterProfile): Flag[] {
       suggestion: `Remove it, or add the ${what} to your profile first.`,
     });
 
-  if (norm(profile.contact.fullName)) changed("Contact", "Name", resume.contact.fullName, profile.contact.fullName);
-  if (norm(profile.contact.email)) changed("Contact", "Email", resume.contact.email, profile.contact.email);
-  if (norm(profile.contact.phone)) changed("Contact", "Phone", resume.contact.phone, profile.contact.phone);
+  if (norm(profile.contact.fullName)) changed(at("Contact", "Name"), "Name", resume.contact.fullName, profile.contact.fullName);
+  if (norm(profile.contact.email)) changed(at("Contact", "Email"), "Email", resume.contact.email, profile.contact.email);
+  if (norm(profile.contact.phone)) changed(at("Contact", "Phone"), "Phone", resume.contact.phone, profile.contact.phone);
 
-  for (const x of resume.experience) {
+  resume.experience.forEach((x, i) => {
     const p = profile.experience.find((e) => e.id === x.id) ?? profile.experience.find((e) => norm(e.company) === norm(x.company) && norm(e.title) === norm(x.title));
-    const loc = `Work Experience › ${x.company || x.title || "role"}`;
+    const loc = locs.experience[i];
     if (!p) {
       unknown(loc, [x.title, x.company].filter(Boolean).join(", "), "role");
-      continue;
+      return;
     }
-    changed(loc, "Job title", x.title, p.title);
-    changed(loc, "Employer", x.company, p.company);
-    changed(loc, "Start date", x.startDate, p.startDate, true);
-    changed(loc, "End date", x.endDate, p.endDate, true);
-  }
-  for (const x of resume.education) {
+    changed(at(loc, "Job title"), "Job title", x.title, p.title);
+    changed(at(loc, "Employer"), "Employer", x.company, p.company);
+    changed(at(loc, "Start date"), "Start date", x.startDate, p.startDate, true);
+    changed(at(loc, "End date"), "End date", x.endDate, p.endDate, true);
+  });
+  resume.education.forEach((x, i) => {
     const p = profile.education.find((e) => e.id === x.id) ?? profile.education.find((e) => norm(e.institution) === norm(x.institution) && norm(e.degree) === norm(x.degree));
-    const loc = `Education › ${x.institution || x.degree || "entry"}`;
+    const loc = locs.education[i];
     if (!p) {
       unknown(loc, [x.degree, x.institution].filter(Boolean).join(", "), "qualification");
-      continue;
+      return;
     }
-    changed(loc, "Degree", x.degree, p.degree);
-    changed(loc, "Field of study", x.field, p.field);
-    changed(loc, "Institution", x.institution, p.institution);
-    changed(loc, "Start date", x.startDate, p.startDate, true);
-    changed(loc, "End date", x.endDate, p.endDate, true);
-  }
-  for (const x of resume.certifications) {
+    changed(at(loc, "Degree"), "Degree", x.degree, p.degree);
+    changed(at(loc, "Field of study"), "Field of study", x.field, p.field);
+    changed(at(loc, "Institution"), "Institution", x.institution, p.institution);
+    changed(at(loc, "Start date"), "Start date", x.startDate, p.startDate, true);
+    changed(at(loc, "End date"), "End date", x.endDate, p.endDate, true);
+  });
+  resume.certifications.forEach((x, i) => {
     const p = profile.certifications.find((e) => e.id === x.id) ?? profile.certifications.find((e) => norm(e.name) === norm(x.name));
-    const loc = `Certifications › ${x.name || "entry"}`;
+    const loc = locs.certifications[i];
     if (!p) {
       unknown(loc, x.name, "certification");
-      continue;
+      return;
     }
-    changed(loc, "Certification name", x.name, p.name);
-    changed(loc, "Issuer", x.issuer, p.issuer);
-    changed(loc, "Date", x.date, p.date, true);
-  }
-  for (const x of resume.projects) {
+    changed(at(loc, "Name"), "Certification name", x.name, p.name);
+    changed(at(loc, "Issuer"), "Issuer", x.issuer, p.issuer);
+    changed(at(loc, "Date"), "Date", x.date, p.date, true);
+  });
+  resume.projects.forEach((x, i) => {
     const p = profile.projects.find((e) => e.id === x.id) ?? profile.projects.find((e) => norm(e.name) === norm(x.name));
-    if (!p) unknown(`Projects › ${x.name || "project"}`, x.name, "project");
-    else changed(`Projects › ${x.name}`, "Project name", x.name, p.name);
-  }
-  for (const x of resume.languages) {
+    if (!p) unknown(locs.projects[i], x.name, "project");
+    else changed(at(locs.projects[i], "Name"), "Project name", x.name, p.name);
+  });
+  resume.languages.forEach((x, i) => {
     const p = profile.languages.find((e) => e.id === x.id) ?? profile.languages.find((e) => norm(e.language) === norm(x.language));
     if (!p) unknown("Languages", x.language, "language");
-    else changed("Languages", `${p.language} level`, x.proficiency, p.proficiency);
-  }
+    else changed(at(locs.languages[i], "Level"), `${p.language} level`, x.proficiency, p.proficiency);
+  });
   return flags;
 }
 
@@ -996,18 +1003,18 @@ function entryFlag(entry: string, location: string, ctx: SkillContext): Flag | n
   };
 }
 
-function skillFlags(resume: ResumeDoc, ctx: SkillContext): Flag[] {
+function skillFlags(resume: ResumeDoc, ctx: SkillContext, locs: ResumeLocations): Flag[] {
   const flags: Flag[] = [];
   const check = (entry: string, location: string) => {
     const f = entryFlag(entry, location, ctx);
     if (f) flags.push(f);
   };
-  for (const group of resume.skills) {
-    for (const skill of group.skills) check(skill, `Skills${group.name ? ` › ${group.name}` : ""}`);
-  }
-  for (const p of resume.projects) {
-    for (const tech of p.technologies) check(tech, `Projects › ${p.name || "project"} › technologies`);
-  }
+  resume.skills.forEach((group, i) => {
+    for (const skill of group.skills) check(skill, locs.skills[i]);
+  });
+  resume.projects.forEach((p, i) => {
+    for (const tech of p.technologies) check(tech, at(locs.projects[i], "technologies"));
+  });
   return flags;
 }
 
@@ -1038,29 +1045,29 @@ function gapFlags(fragments: Fragment[], ctx: SkillContext): Flag[] {
 
 /* ------------------------------ public ------------------------------ */
 
-function resumeFragments(resume: ResumeDoc): Fragment[] {
+function resumeFragments(resume: ResumeDoc, locs: ResumeLocations): Fragment[] {
   const out: Fragment[] = [
     { location: "Headline", text: resume.contact.headline, titleExempt: true },
     { location: "Summary", text: resume.summary },
   ];
-  for (const x of resume.experience) {
-    const base = `Work Experience › ${x.company || x.title || "role"}`;
-    if (x.description.trim()) out.push({ location: `${base} › description`, text: x.description });
-    x.bullets.forEach((b, i) => out.push({ location: `${base} › bullet ${i + 1}`, text: b }));
-  }
-  for (const p of resume.projects) {
-    const base = `Projects › ${p.name || "project"}`;
-    if (p.description.trim()) out.push({ location: `${base} › description`, text: p.description });
-    p.bullets.forEach((b, i) => out.push({ location: `${base} › bullet ${i + 1}`, text: b }));
-  }
-  for (const e of resume.education) {
-    e.details.forEach((d, i) => out.push({ location: `Education › ${e.institution || e.degree || "entry"} › detail ${i + 1}`, text: d }));
-  }
-  for (const s of resume.custom) {
-    for (const item of s.items) {
-      item.bullets.forEach((b, i) => out.push({ location: `${s.title || "Section"} › ${item.heading || "item"} › bullet ${i + 1}`, text: b }));
-    }
-  }
+  resume.experience.forEach((x, n) => {
+    const base = locs.experience[n];
+    if (x.description.trim()) out.push({ location: at(base, "description"), text: x.description });
+    x.bullets.forEach((b, i) => out.push({ location: at(base, `bullet ${i + 1}`), text: b }));
+  });
+  resume.projects.forEach((p, n) => {
+    const base = locs.projects[n];
+    if (p.description.trim()) out.push({ location: at(base, "description"), text: p.description });
+    p.bullets.forEach((b, i) => out.push({ location: at(base, `bullet ${i + 1}`), text: b }));
+  });
+  resume.education.forEach((e, n) => {
+    e.details.forEach((d, i) => out.push({ location: at(locs.education[n], `detail ${i + 1}`), text: d }));
+  });
+  resume.custom.forEach((s, n) => {
+    s.items.forEach((item, m) => {
+      item.bullets.forEach((b, i) => out.push({ location: at(locs.custom[n][m], `bullet ${i + 1}`), text: b }));
+    });
+  });
   return out.filter((f) => f.text.trim());
 }
 
@@ -1068,11 +1075,12 @@ export function checkIntegrity(resume: ResumeDoc, profile: MasterProfile, opts: 
   const profileText = profileToPlainText(profile);
   const known = knownNumbers(profile, profileText, opts.currentYear ?? new Date().getFullYear());
   const ctx = skillContext(profile, profileText, opts);
-  const fragments = resumeFragments(resume);
+  const locs = resumeLocations(resume);
+  const fragments = resumeFragments(resume, locs);
   return finish([
-    ...factFlags(resume, profile),
+    ...factFlags(resume, profile, locs),
     ...numberFlags(fragments, known),
-    ...skillFlags(resume, ctx),
+    ...skillFlags(resume, ctx, locs),
     ...gapFlags(fragments, ctx),
   ]);
 }

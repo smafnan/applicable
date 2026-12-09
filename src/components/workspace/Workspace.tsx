@@ -7,7 +7,7 @@ import { ArrowLeft, ClipboardCopy, Copy, Download, Eye, FileText, FileType2, Gau
 import { DesignCustomizer } from "@/components/design/DesignCustomizer";
 import { DesignGallery } from "@/components/design/DesignGallery";
 import { CoverLetterDocument } from "@/components/document/CoverLetterDocument";
-import { PagedDocument, usePrintDocument } from "@/components/document/PagedDocument";
+import { PagedDocument, usePrintDocument, type PrintJob } from "@/components/document/PagedDocument";
 import { ResumeDocument } from "@/components/document/ResumeDocument";
 import { ContentEditor, type SectionLayout } from "@/components/editor/ContentEditor";
 import { RewriteProvider, rewriteFacts, type RewriteCtx } from "@/components/editor/rewrite";
@@ -57,8 +57,9 @@ import { PRESET_DESIGNS, isPresetId, resolveDesign } from "@/lib/design/presets"
 import type { DesignSpec } from "@/lib/design/spec";
 import { buildCoverLetterDocx, buildResumeDocx } from "@/lib/export/docx";
 import { copyText, downloadBlob, downloadText } from "@/lib/export/download";
-import { applyRegenerated, generateDocuments, isLetterFlag } from "@/lib/generate";
+import { applyRegenerated, generateDocuments, isLetterFlag, withOptions } from "@/lib/generate";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
+import { usePrintShortcut } from "@/lib/hooks/use-print-shortcut";
 import { cn } from "@/lib/utils";
 import { documentFileStem, isProfileUsable, newId } from "@/lib/resume";
 import { useAppStore, useApplication, useHydrated, useStorageStatus } from "@/lib/store";
@@ -147,7 +148,6 @@ function WorkspaceInner({ app }: { app: Application }) {
   /** The documents a running "Regenerate" will replace. Their editors are locked until it ends. */
   const [busyParts, setBusyParts] = useState<{ resume: boolean; letter: boolean } | null>(null);
   const abort = useRef<AbortController | null>(null);
-  const { print, portal } = usePrintDocument();
 
   const update = useCallback((fn: (a: Application) => Application) => useAppStore.getState().updateApplication(id, fn), [id]);
   const design = useMemo(() => resolveDesign(app.designId, customDesigns, pageSize), [app.designId, customDesigns, pageSize]);
@@ -300,7 +300,12 @@ function WorkspaceInner({ app }: { app: Application }) {
       }
       if (!parts.resume && parts.letter) setDoc("letter");
     } catch (err) {
-      if (!isAbort(err)) toast.error("Drafting didn’t finish", { description: err instanceof ApiError ? err.message : "Something went wrong. Please try again." });
+      if (!isAbort(err)) {
+        // Nothing was written, but the choices made for the run are kept, so trying again starts from them.
+        const current = useAppStore.getState().applications.find((a) => a.id === id);
+        if (current && withOptions(current, options) !== current) update((a) => withOptions(a, options));
+        toast.error("Drafting didn’t finish", { description: err instanceof ApiError ? err.message : "Something went wrong. Please try again." });
+      }
     } finally {
       if (abort.current === controller) {
         abort.current = null;
@@ -317,12 +322,15 @@ function WorkspaceInner({ app }: { app: Application }) {
     doc === "cv" || !deferredLetter ? <ResumeDocument resume={deferredResume} design={design} /> : <CoverLetterDocument letter={deferredLetter} contact={deferredResume.contact} design={design} />;
   const plainText = doc === "cv" || !letter ? resumeToPlainText(resume, design.content.sectionTitles) : coverLetterToPlainText(letter, resume.contact);
 
+  // With no letter written yet, the CV is printed (and named) instead.
+  const printJob = (): PrintJob =>
+    doc === "cv" || !letter
+      ? { title: `${stem}-CV`, design, node: <ResumeDocument resume={resume} design={design} /> }
+      : { title: fileName, design, node: <CoverLetterDocument letter={letter} contact={resume.contact} design={design} /> };
+  // The browser's own Print menu prints the document shown too, not this page.
+  const { print, portal } = usePrintDocument({ current: printJob });
   const exportPdf = () => {
-    print({
-      title: fileName,
-      design,
-      node: doc === "cv" || !letter ? <ResumeDocument resume={resume} design={design} /> : <CoverLetterDocument letter={letter} contact={resume.contact} design={design} />,
-    });
+    print(printJob());
     toast("Choose “Save as PDF” in the print dialog", { description: "Keep margins on “None” or “Default” and leave “Background graphics” ticked." });
   };
   const exportDocx = async () => {
@@ -336,6 +344,11 @@ function WorkspaceInner({ app }: { app: Application }) {
   };
 
   const showLetterEmpty = doc === "letter" && !letter;
+  // Ctrl+P (Cmd+P on a Mac) prints the document shown, exactly as Export > PDF does.
+  usePrintShortcut(() => {
+    if (showLetterEmpty) toast("There is no cover letter to print yet", { description: "Write it first, or switch to the CV to print that." });
+    else exportPdf();
+  });
   /** The document in the left panel is being regenerated: editing it now would be lost, so it is paused. */
   const locked = !!busyParts && (doc === "cv" ? busyParts.resume : busyParts.letter && !!letter);
   const leftView: "edit" | "score" = view === "score" ? "score" : "edit";

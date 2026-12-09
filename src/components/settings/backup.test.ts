@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyProfile, profileToResume } from "@/lib/resume";
-import { defaultData, parseBackup, serializeBackup, type AppData } from "@/lib/store";
-import { applicationSchema } from "@/lib/types";
+import { defaultData, parseBackup, serializeBackup, useAppStore, type AppData } from "@/lib/store";
+import { applicationSchema, generationOptionsSchema, settingsSchema } from "@/lib/types";
 import { describeRestore } from "./backup";
 
 const app = (id: string) => applicationSchema.parse({ id, createdAt: "2026-01-01", updatedAt: "2026-01-01", job: {}, analysis: {}, resume: profileToResume(emptyProfile()) });
@@ -16,6 +16,7 @@ describe("restore confirmation", () => {
     const { description, problems } = describeRestore(parsed, current);
     expect(description).toBe(
       "This replaces your profile and 3 applications in this browser with the backup from 2 Nov 2026: the profile of Maya Okonkwo and 1 application. " +
+        "Your settings are replaced with the backup’s: model, paper size, default design and drafting defaults. " +
         "Anything added or changed since the backup was made will be lost. Your API key and access code are kept.",
     );
     expect(problems).toEqual([]);
@@ -27,6 +28,7 @@ describe("restore confirmation", () => {
     if (!parsed.ok) throw new Error(parsed.error);
     expect(describeRestore(parsed, current).description).toBe(
       "This replaces 2 applications in this browser with the backup from 2 Nov 2026: the profile of Maya Okonkwo and 0 applications. " +
+        "Your settings are replaced with the backup’s: model, paper size, default design and drafting defaults. " +
         "Anything added or changed since the backup was made will be lost. Your API key and access code are kept.",
     );
   });
@@ -39,10 +41,29 @@ describe("restore confirmation", () => {
     const parsed = parseBackup(JSON.stringify(raw));
     if (!parsed.ok) throw new Error(parsed.error);
     const { description, problems } = describeRestore(parsed, defaultData());
-    expect(description).toBe("This restores the backup: no profile and 1 application. Your API key and access code are kept.");
+    expect(description).toBe(
+      "This restores the backup: no profile and 1 application. " +
+        "Your settings are replaced with the backup’s: model, paper size, default design and drafting defaults. Your API key and access code are kept.",
+    );
     expect(problems).toEqual([
       "The profile in the file couldn’t be read, so there will be no profile.",
       "2 applications in the file couldn’t be read and will be left out.",
     ]);
+  });
+
+  it("is true to what a restore does with the settings", () => {
+    // The text names every setting except the credentials. A new setting needs a word there too.
+    expect(Object.keys(settingsSchema.shape).sort()).toEqual(["accessCode", "apiKey", "defaultDesignId", "defaultOptions", "model", "pageSize"]);
+    const store = useAppStore.getState();
+    store.updateSettings({ apiKey: "sk-ant-mine", accessCode: "code-mine", model: "claude-haiku-5-5", pageSize: "A4", defaultDesignId: "mine" });
+    const backup = {
+      ...defaultData(),
+      settings: { ...defaultData().settings, model: "claude-sonnet-5-5", pageSize: "Letter" as const, defaultDesignId: "theirs", defaultOptions: generationOptionsSchema.parse({ tone: "warm" }) },
+    };
+    expect(store.importData(serializeBackup(backup))).toEqual({ ok: true });
+    const { settings } = useAppStore.getState();
+    expect(settings).toMatchObject({ apiKey: "sk-ant-mine", accessCode: "code-mine", model: "claude-sonnet-5-5", pageSize: "Letter", defaultDesignId: "theirs" });
+    expect(settings.defaultOptions.tone).toBe("warm");
+    useAppStore.getState().clearAll();
   });
 });

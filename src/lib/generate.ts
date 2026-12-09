@@ -81,6 +81,15 @@ export function mergeIntegrity(previous: IntegrityFlag[], fresh: IntegrityFlag[]
   return [...kept, ...fresh];
 }
 
+/**
+ * The application with the options chosen for a run saved, and nothing else
+ * changed. For a run that wrote nothing (it failed, or every draft was kept
+ * out), so "Regenerate" opens with the same choices next time.
+ */
+export function withOptions(app: Application, options: GenerationOptions): Application {
+  return sameValue(app.options, options) ? app : { ...app, options };
+}
+
 export interface RegenerateStart {
   /** The CV and letter as they were when the run started. */
   resume: ResumeDoc;
@@ -105,7 +114,8 @@ export function applyRegenerated(
   const kept: Array<"resume" | "letter"> = [];
   if (result.resume && !resume) kept.push("resume");
   if (result.coverLetter && !letter) kept.push("letter");
-  if (!resume && !letter) return { app, kept };
+  // No draft is applied, but the options chosen for the run are still saved.
+  if (!resume && !letter) return { app: withOptions(app, options), kept };
   const fresh = result.integrity.filter((f) => (isLetterFlag(f) ? letter : resume));
   return {
     app: {

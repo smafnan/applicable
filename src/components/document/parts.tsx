@@ -60,16 +60,69 @@ export function contactItems(contact: ContactInfo): Array<{ key: string; icon: I
 /** Smallest size, in em, an item is set at to stay on one line. */
 const FIT_FLOOR = 0.72;
 
+/** The width, in em, `fitChars` allows for each character (see sideFitChars). */
+const AVERAGE_CHAR_EM = 0.57;
+
+/**
+ * Character widths in em by class, from the fonts in the design catalogue:
+ * close to Arial's for most characters, and wider for the wide letters (m,
+ * w, M, W, @) so that a run of them is not underestimated. Other ASCII
+ * capitals count 0.72, other ASCII characters 0.54.
+ */
+const CHAR_EM = new Map<string, number>(
+  (
+    [
+      [0.22, "ijl|"],
+      [0.28, "ftI!.,:;'`/\\()[]"],
+      [0.34, 'r-"*{}^'],
+      [0.5, "cksvxyzJ"],
+      [0.76, "w"],
+      [0.86, "m"],
+      [1, "MW@%"],
+    ] as const
+  ).flatMap(([em, chars]) => [...chars].map((c) => [c, em] as const)),
+);
+
+/** East Asian wide and full-width characters, and emoji: a full em each. */
+const FULL_WIDTH = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u;
+
+function charEm(c: string): number {
+  const known = CHAR_EM.get(c);
+  if (known !== undefined) return known;
+  if (/[A-Z&]/.test(c)) return 0.72;
+  if (/[!-~]/.test(c)) return 0.54;
+  // An accented letter is as wide as its base letter.
+  const base = c.normalize("NFD")[0];
+  if (base !== c && /[!-~]/.test(base)) return charEm(base);
+  return FULL_WIDTH.test(c) ? 1 : 0.72;
+}
+
+/**
+ * How many average-width characters `text` is as wide as: its length, or
+ * more when it is made of wide letters. Never less than its length, so an
+ * ordinary address is set exactly as it was when only characters were
+ * counted.
+ */
+function widthInChars(text: string): number {
+  let em = 0;
+  for (const c of text) em += charEm(c);
+  return Math.max(text.length, em / AVERAGE_CHAR_EM);
+}
+
 /**
  * How to set a contact item in a sidebar about `fitChars` characters wide.
  * An address a little too long is set slightly smaller on one line, because
  * an email address or URL broken across two lines is misread by ATS parsers.
  * One that would not fit even at the smallest size wraps inside the sidebar
  * (the sidebar CSS allows breaks anywhere) rather than running off it.
+ * Lengths are weighed by letter width, so a run of wide letters such as
+ * "MWMW…" is set smaller, or wraps, instead of running past the sidebar.
  */
 export function contactFit(text: string, fitChars: number | undefined): CSSProperties | undefined {
-  if (!fitChars || text.length <= fitChars || /\s/.test(text)) return undefined;
-  const scale = fitChars / text.length;
+  if (!fitChars || /\s/.test(text)) return undefined;
+  const chars = widthInChars(text);
+  if (chars <= fitChars) return undefined;
+  const scale = fitChars / chars;
   return scale >= FIT_FLOOR ? { fontSize: `${scale.toFixed(3)}em`, whiteSpace: "nowrap" } : { fontSize: `${FIT_FLOOR}em` };
 }
 

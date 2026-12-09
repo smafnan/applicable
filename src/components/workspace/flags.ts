@@ -1,12 +1,15 @@
+import { flagLocation } from "@/lib/ats/locations";
 import type { IntegrityFlag } from "@/lib/types";
 
 /**
  * Identifies one accuracy flag: its kind, where it is and what it quotes.
- * The location matters: "(empty)" for a blanked phone and for a blanked
- * employer, or "40%" in the summary and in a bullet, are different flags,
- * and dismissing one must not hide the others.
+ * The location matters: "(empty)" for a blanked phone ("Contact › Phone")
+ * and for a blanked e-mail ("Contact › Email"), or "40%" in the summary and
+ * in a bullet, are different flags, and dismissing one must not hide the
+ * others. A fact flag dismissed before each field had its own location
+ * ("Contact") counts as dismissed for the one field its card named.
  */
-export const flagKey = (f: IntegrityFlag) => `${f.type}|${f.location.trim().toLowerCase()}|${f.text.trim().toLowerCase()}`;
+export const flagKey = (f: IntegrityFlag) => `${f.type}|${flagLocation(f).trim().toLowerCase()}|${f.text.trim().toLowerCase()}`;
 
 /** `flags` without the ones the user has dismissed (as recorded in the application's integrity list). */
 export function withoutDismissed(flags: IntegrityFlag[], integrity: IntegrityFlag[]): IntegrityFlag[] {

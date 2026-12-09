@@ -15,6 +15,7 @@ const FILE_TOO_LARGE = "That file is larger than 10 MB. Upload a smaller version
 
 /** Accepts a CV as an uploaded file (multipart "file") or as pasted text (JSON {text}). */
 export async function POST(req: Request): Promise<Response> {
+  const arrived = Date.now();
   const denied = checkAccess(req);
   if (denied) return jsonError(denied);
   const llm = resolveLlm(req);
@@ -48,5 +49,7 @@ export async function POST(req: Request): Promise<Response> {
     const body = toErrorBody(err);
     return jsonError(body.code === "internal" ? BAD_REQUEST : body);
   }
-  return ndjsonStream(req, (s) => parseProfile({ llm, ...s }, input));
+  // The upload, the wait for a parser slot and the parse have used part of the
+  // route's time: plan the model's time from what is left.
+  return ndjsonStream(req, (s) => parseProfile({ llm, ...s }, input), maxDuration - (Date.now() - arrived) / 1000);
 }
