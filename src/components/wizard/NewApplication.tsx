@@ -16,7 +16,7 @@ import { DEFAULT_DESIGN_ID, PRESET_DESIGNS, resolveDesign } from "@/lib/design/p
 import { generateDocuments } from "@/lib/generate";
 import { useAiStatus } from "@/lib/hooks/use-ai-status";
 import { isProfileUsable, newId, profileToResume } from "@/lib/resume";
-import { useAppStore, useHydrated } from "@/lib/store";
+import { flushAppStore, useAppStore, useHydrated } from "@/lib/store";
 import type { Application, GenerationOptions, JobAnalysis, JobKeyword, JobPosting, KeywordMatch, MasterProfile } from "@/lib/types";
 import { cn, countWords, hostnameOf, looksLikeUrl } from "@/lib/utils";
 
@@ -225,6 +225,7 @@ function Wizard() {
         notes: result.notes.join("\n"),
       };
       useAppStore.getState().addApplication(app);
+      void flushAppStore();
       try {
         sessionStorage.removeItem(DRAFT_KEY);
       } catch {
