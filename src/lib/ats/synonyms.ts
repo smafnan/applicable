@@ -5,10 +5,12 @@
  * matches: PM, BA, CV (curriculum vitae), TS (TS/SCI clearance), AP and AR
  * (AP courses, augmented reality), PR (pull request), POC (point of
  * contact), SME (small business), MFA (Master of Fine Arts), CPA (two
- * meanings). Ordinary words are absent too ("rest", "node").
+ * meanings).
  *
  * Acronyms are written in capitals: the matcher then requires them to be
- * written as acronyms ("REST", not "the rest of the team").
+ * written as acronyms ("REST", not "the rest of the team"). Names that are
+ * ordinary words ("Node", "Excel") go through the matcher's name rules, so
+ * "200 nodes" is not Node.js.
  */
 import { phraseKey, tokenizeDetailed } from "./normalize";
 
@@ -91,7 +93,7 @@ const GROUPS: string[][] = [
 ];
 
 /** A form written as an acronym: a single word in capital letters ("REST", "BI"). */
-export function isAcronymSpelling(form: string): boolean {
+function isAcronymSpelling(form: string): boolean {
   return /^[A-Z]{2,}$/.test(form.trim());
 }
 
@@ -115,12 +117,6 @@ export function dictionaryForms(phrase: string): readonly string[] {
 /** Is this phrase one of the dictionary's acronyms ("BI", "rest", "Rest")? */
 export function isDictionaryAcronym(phrase: string): boolean {
   return ACRONYMS.has(phraseKey(phrase));
-}
-
-/** Do the dictionary's groups say these two phrases are the same keyword? */
-export function sameDictionaryGroup(a: string, b: string): boolean {
-  const i = INDEX.get(phraseKey(a));
-  return i !== undefined && i === INDEX.get(phraseKey(b));
 }
 
 const hasCapitals = (s: string) => /\p{Lu}/u.test(s);

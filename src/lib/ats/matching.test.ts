@@ -126,6 +126,8 @@ describe("acronyms and short forms (finding 2)", () => {
     expect(count("Prepared 500 ml doses", "Machine Learning")).toBe(0);
     expect(count("Prepared 500 ml doses", "ML")).toBe(0);
     expect(count("Reviewed 300 PRs a quarter", "Public Relations")).toBe(0);
+    expect(count("Daily stand-up at 9:30 AM, reviews at 5 PM", "PM")).toBe(0);
+    expect(count("Worked as PM for the payments squad", "PM")).toBe(1);
     expect(count("Main POC for three vendors", "Proof of Concept")).toBe(0);
   });
 
@@ -247,6 +249,8 @@ describe("names in ordinary prose (finding 5)", () => {
     expect(count("Working knowledge of C and Python", "C", "tool")).toBe(1);
     expect(count("Wrote it in the key of C", "C", "tool")).toBe(0);
     expect(count("Passed with a grade of C", "C", "tool")).toBe(0);
+    expect(count("Analysed survey data with SQL/R and Tableau", "R", "tool")).toBe(1);
+    expect(count("Ran the A/B tests for the launch", "B", "tool")).toBe(0);
   });
 
   it("does not treat a line start as a list", () => {
@@ -392,10 +396,19 @@ describe("text without spaces, without Intl.Segmenter (finding 9)", () => {
     vi.resetModules();
     vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined });
     const fresh = await import("./match");
+    const { tokenize: tokenizeFallback } = await import("./normalize");
+    expect(tokenizeFallback("数据分析")).toEqual(["数", "据", "分", "析"]);
     expect(fresh.findKeyword(ZH_JD, { term: "数据分析", category: "hard_skill" }).count).toBe(1);
     expect(fresh.findKeyword(ZH_JD, { term: "SQL", category: "hard_skill" }).count).toBe(1);
     expect(fresh.findKeyword(JA_JD, { term: "データ分析" }).count).toBe(1);
     expect(fresh.findKeyword(ZH_JD, { term: "机器学习" }).count).toBe(0);
+    const { finalizeKeywords: finalize } = await import("./keywords");
+    const terms = ["数据分析", "SQL", "Python", "项目管理", "Tableau", "跨部门沟通协调"];
+    const found = finalize(terms.map((term) => ({ term, category: "hard_skill" as const })), ZH_JD + "具备跨部门沟通协调能力。");
+    expect(found.map((k) => k.term).sort()).toEqual([...terms].sort());
+    const { isVerbatimQuote: quoteCheck } = await import("./matchProfile");
+    expect(quoteCheck("负责数据分析和报告", ZH_JD)).toBe(true);
+    expect(quoteCheck("数据分析", ZH_JD)).toBe(false);
   });
 });
 
@@ -440,6 +453,14 @@ describe("verbatim quotes (finding 11)", () => {
     expect(isVerbatimQuote("on time and under budget ... Managed vendor contracts", raw)).toBe(false);
   });
 
+  it("measures Chinese quotes in words, not Latin characters", () => {
+    const zh = "负责数据分析和报告，熟悉SQL和Python。\n参与项目管理工作，带领五人团队完成交付。";
+    expect(isVerbatimQuote("负责数据分析和报告", zh)).toBe(true);
+    expect(isVerbatimQuote("负责数据分析 ... 熟悉SQL和Python", zh)).toBe(true);
+    expect(isVerbatimQuote("负责数据分析 ... 带领五人团队完成交付", zh)).toBe(false);
+    expect(isVerbatimQuote("数据分析", zh)).toBe(false);
+  });
+
   it("does not let a stitched quote upgrade a gap", () => {
     const ks = [kw("customer success", "domain")];
     const matches = matchProfileKeywords(p, ks);
@@ -448,6 +469,18 @@ describe("verbatim quotes (finding 11)", () => {
     expect(stitched[0].status).toBe("missing");
     const real = mergeMatches(matches, [{ keywordId: ks[0].id, status: "supported", evidence: "Supported 200 enterprise customers through the migration" }], p);
     expect(real[0].status).toBe("supported");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Robustness                                                           */
+/* ------------------------------------------------------------------ */
+
+describe("robustness", () => {
+  it("handles words that name built-in object properties", () => {
+    expect(() => tokenize("Wrote a class constructor and toString, valueOf, hasOwnProperty")).not.toThrow();
+    expect(count("Wrote a class constructor", "constructor", "hard_skill")).toBe(1);
+    expect(count("toString and valueOf", "toString", "tool")).toBe(1);
   });
 });
 

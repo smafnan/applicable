@@ -1,6 +1,6 @@
 export { countWords, normalizeText, phraseKey, tokenize } from "./normalize";
 export { expandVariants } from "./synonyms";
-export { findKeyword, indexText, samePhrase, snippetAround, type KeywordHit } from "./match";
+export { findKeyword, indexText, samePhrase, snippetAround, type KeywordHit, type KeywordQuery } from "./match";
 export {
   contactLine,
   coverLetterBody,

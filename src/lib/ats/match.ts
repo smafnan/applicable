@@ -153,11 +153,13 @@ const C_FAMILY = new Set(["c++", "c#", "objective-c", "cpp"]);
 
 /** Currency codes that share a spelling with acronyms: "CAD 2M" is money. */
 const CURRENCIES = new Set(["cad", "aud", "usd", "eur", "gbp", "nzd", "sgd", "hkd", "chf", "jpy", "inr"]);
+/** "5 PM" is a time of day, not a product manager. */
+const TIME_SUFFIXES = new Set(["am", "pm"]);
 /** Acronym look-alikes known from their neighbour: "TS/SCI" is a clearance. */
-const ACRONYM_NEXT_VETO: Record<string, Set<string>> = { ts: new Set(["sci"]) };
+const ACRONYM_NEXT_VETO = new Map([["ts", new Set(["sci"])]]);
 
 /** Word-family hits that mean something else in context: "reported to the VP" is not reporting. */
-const FAMILY_NEXT_VETO: Record<string, Set<string>> = { report: new Set(["to", "directly", "into"]) };
+const FAMILY_NEXT_VETO = new Map([["report", new Set(["to", "directly", "into"])]]);
 
 /** Two-word keywords never glued into one token when the first word is one of these. */
 const JOIN_STOP = new Set(["in", "at", "on", "to", "of", "for", "by", "as", "an", "a", "the", "and", "or"]);
@@ -374,7 +376,8 @@ function passesCase(form: Form, idx: TextIndex, i: number): boolean {
   if (rule === "upper") {
     if (isCapsWord(t.raw, t.norm !== form.toks[0].norm)) {
       if (CURRENCIES.has(t.norm) && (isAmount(nextTok) || isAmount(prevTok))) return false;
-      if (ACRONYM_NEXT_VETO[t.norm]?.has(next)) return false;
+      if (TIME_SUFFIXES.has(t.norm) && isAmount(prevTok)) return false;
+      if (ACRONYM_NEXT_VETO.get(t.norm)?.has(next)) return false;
       return true;
     }
     // "bi-weekly", "the rest of the team": only an acronym in a list or skills line
@@ -383,7 +386,8 @@ function passesCase(form: Form, idx: TextIndex, i: number): boolean {
   }
 
   if (rule === "letter") {
-    if (hyphenBefore(src, t) || hyphenAfter(src, t) || src[t.start - 1] === "-" || src[t.end] === "-") return false;
+    // "USB-C", "C-level", "Objective-C"
+    if (src[t.start - 1] === "-" || src[t.end] === "-") return false;
     if (LETTER_PREV_VETO.has(prev) || LETTER_NEXT_VETO.has(next)) return false;
     const caps = t.raw !== t.raw.toLowerCase();
     if (caps) {
@@ -391,6 +395,9 @@ function passesCase(form: Form, idx: TextIndex, i: number): boolean {
       if (src[t.end] === "." && nextTok && startsUpper(nextTok.raw) && !NAME_PREP.has(prev) && ctx.brk[i] !== BRK_ITEM) return false;
       if (NAME_PREP.has(prev) || LETTER_NEXT.has(next)) return true;
       if (C_FAMILY.has(next) || C_FAMILY.has(prev)) return true;
+      // "SQL/R", "R/Python": paired with another name by a slash
+      const named = (n: Tok | undefined) => !!n && n.raw.length > 1 && (startsUpper(n.raw) || nameLikeToken(n));
+      if ((src[t.start - 1] === "/" && named(prevTok)) || (src[t.end] === "/" && named(nextTok))) return true;
       const prev2 = onLine(i - 2);
       if (prev === "of" && prev2 && LETTER_OF_HEAD.has(prev2.norm)) return true;
       if (CONJ.has(prev) && prev2 && (startsUpper(prev2.raw) || /[+#]/.test(prev2.raw)) && !ctx.sentenceStart[i - 1]) return true;
@@ -512,7 +519,7 @@ function compileForm(text: string, o: FormOptions): Form | null {
     splitByHyphen: words && toks.length === 1 && !strict[0],
     splits,
     joinable,
-    vetoNext: !last.nospace && !lastStrict ? FAMILY_NEXT_VETO[last.stem] : undefined,
+    vetoNext: !last.nospace && !lastStrict ? FAMILY_NEXT_VETO.get(last.stem) : undefined,
   };
 }
 

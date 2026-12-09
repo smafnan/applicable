@@ -1,13 +1,17 @@
 import { z } from "zod";
 import { toErrorBody } from "@/lib/ai/llm";
 import { parseProfile } from "@/lib/ai/pipeline";
-import { extractTextFromFile, MAX_FILE_BYTES } from "@/lib/ingest/files";
+import { extractTextInWorker } from "@/lib/ingest/isolated";
+import { MAX_FILE_BYTES } from "@/lib/ingest/limits";
 import { checkAccess, jsonError } from "@/lib/server/access";
 import { BAD_REQUEST, ndjsonStream, resolveLlm } from "@/lib/server/ai";
+import { MB, mediaTypeOf, readFormBody, readJsonBody } from "@/lib/server/body";
 
 export const maxDuration = 300;
 
 const textBody = z.object({ text: z.string().min(1).max(400_000) });
+
+const FILE_TOO_LARGE = "That file is larger than 10 MB. Upload a smaller version.";
 
 /** Accepts a CV as an uploaded file (multipart "file") or as pasted text (JSON {text}). */
 export async function POST(req: Request): Promise<Response> {
@@ -18,12 +22,14 @@ export async function POST(req: Request): Promise<Response> {
 
   let input: { text: string; filename?: string; pdfBase64?: string; warnings?: string[] };
   try {
-    if ((req.headers.get("content-type") ?? "").includes("multipart/form-data")) {
-      const file = (await req.formData()).get("file");
+    if (mediaTypeOf(req) === "multipart/form-data") {
+      // The file plus room for the form's own boundaries and headers.
+      const file = (await readFormBody(req, MAX_FILE_BYTES + 1 * MB, FILE_TOO_LARGE)).get("file");
       if (!(file instanceof File)) return jsonError({ code: "bad_request", message: "Choose a CV file to upload." });
-      if (file.size > MAX_FILE_BYTES) return jsonError({ code: "too_large", message: "That file is larger than 10 MB. Upload a smaller version." });
+      if (file.size > MAX_FILE_BYTES) return jsonError({ code: "too_large", message: FILE_TOO_LARGE });
       const data = new Uint8Array(await file.arrayBuffer());
-      const extracted = await extractTextFromFile(data, file.name, file.type);
+      // Parsed in a worker with a time and memory limit, so a hostile file cannot stall the server.
+      const extracted = await extractTextInWorker(data, file.name, file.type, { signal: req.signal });
       // A scanned PDF has no text layer: let the model read the pages themselves.
       const needsPages = extracted.kind === "pdf" && (extracted.hasTextLayer === false || extracted.text.trim().length < 200);
       input = {
@@ -33,7 +39,8 @@ export async function POST(req: Request): Promise<Response> {
         pdfBase64: needsPages ? Buffer.from(data).toString("base64") : undefined,
       };
     } else {
-      const parsed = textBody.safeParse(await req.json());
+      // 400,000 characters fit in 4 MB even when every one is escaped in JSON.
+      const parsed = textBody.safeParse(await readJsonBody(req, 4 * MB, "This text is too long to import. Paste the CV itself, without other material."));
       if (!parsed.success) return jsonError({ code: "bad_request", message: "Paste the text of your CV." });
       input = { text: parsed.data.text, filename: "pasted-cv.txt" };
     }

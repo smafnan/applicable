@@ -5,7 +5,7 @@
  */
 import type { JobKeyword, KeywordMatch, MasterProfile } from "@/lib/types";
 import { findKeyword, indexText, snippetAround } from "./match";
-import { isNoSpaceChar, tokenize } from "./normalize";
+import { isNoSpaceChar, textWidth, wordLength } from "./normalize";
 import { profileToPlainText } from "./text";
 
 export function matchProfileKeywords(profile: MasterProfile, keywords: JobKeyword[]): KeywordMatch[] {
@@ -102,10 +102,10 @@ export function isVerbatimQuote(quote: string, text: string): boolean {
     .split(/\.{3,}/)
     .map((p) => p.replace(/^[\s"'“”‘’,.;:()[\]]+|[\s"'“”‘’,.;:()[\]]+$/g, ""))
     .filter(Boolean);
-  if (parts.length === 0 || parts.join(" ").length < 12) return false;
+  if (parts.length === 0 || textWidth(parts.join(" ")) < 12) return false;
   if (parts.length === 1) return findOnBoundary(squash(text), parts[0], 0) !== -1;
   if (parts.length > MAX_FRAGMENTS) return false;
-  if (!parts.every((p) => tokenize(p).length >= 3 || p.length >= 15)) return false;
+  if (!parts.every((p) => wordLength(p) >= 3 || textWidth(p) >= 15)) return false;
   return quoteSpans(text).some((span) => {
     let from = 0;
     for (const p of parts) {

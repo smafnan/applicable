@@ -68,6 +68,13 @@ function describe(err: unknown, fallbackTitle: string): Problem {
 
 export function NewApplication() {
   const hydrated = useHydrated();
+  // With cacheComponents, /new stays mounted (hidden) after the user leaves it,
+  // so its state would come back on the next visit: a finished or cancelled run,
+  // and the job text of the last visit instead of a newly pasted one. bfcacheId
+  // changes on every push/replace to /new and stays the same on back/forward,
+  // so each new visit gets a fresh wizard that re-reads the saved draft, while
+  // the browser's Back button still returns to the step the user left.
+  const { bfcacheId } = useRouter();
   if (!hydrated) {
     return (
       <PageContainer size="md">
@@ -76,7 +83,7 @@ export function NewApplication() {
       </PageContainer>
     );
   }
-  return <Wizard />;
+  return <Wizard key={bfcacheId} />;
 }
 
 function Wizard() {
@@ -226,6 +233,7 @@ function Wizard() {
       };
       useAppStore.getState().addApplication(app);
       void flushAppStore();
+      abort.current = null;
       try {
         sessionStorage.removeItem(DRAFT_KEY);
       } catch {
