@@ -1,0 +1,862 @@
+/**
+ * The drafting pipeline. Each step asks the model only for judgement and
+ * rewritable text, then code verifies the answer against the source material:
+ *   keywords must literally be in the posting, "supported" needs a real quote,
+ *   facts are merged from the profile (never from the model), and every draft
+ *   is checked for unverified numbers, unsupported skills and gap keywords.
+ */
+import type {
+  CoverLetterRequest,
+  CoverLetterResponse,
+  DesignAnalyzeResponse,
+  ProfileParseResponse,
+  RewriteRequest,
+  RewriteResponse,
+  TailorRequest,
+  TailorResponse,
+} from "@/lib/api-types";
+import {
+  checkCoverLetterIntegrity,
+  checkIntegrity,
+  countWords,
+  coverLetterBody,
+  extractNumbers,
+  finalizeKeywords,
+  findKeyword,
+  gapKeywords,
+  matchProfileKeywords,
+  mergeMatches,
+  profileToPlainText,
+  resumeToPlainText,
+  scoreResume,
+  tokenize,
+  usableKeywords,
+} from "@/lib/ats";
+import { contrastRatio, readableOn } from "@/lib/design/color";
+import { normalizeDesignSpec } from "@/lib/design/spec";
+import type { PdfLayoutHints } from "@/lib/ingest/pdf";
+import { defaultSectionOrder, emptyCoverLetter, emptyProfile, newId } from "@/lib/resume";
+import {
+  jobAnalysisSchema,
+  SECTION_KINDS,
+  type AtsReport,
+  type CoverLetter,
+  type IntegrityFlag,
+  type JobAnalysis,
+  type JobKeyword,
+  type KeywordMatch,
+  type MasterProfile,
+  type ResumeDoc,
+  type SectionKey,
+} from "@/lib/types";
+import { AiError, type Llm, type UserBlock } from "./llm";
+import {
+  ANALYZE_JOB_SYSTEM,
+  AUDIT_SYSTEM,
+  MATCH_SYSTEM,
+  PARSE_PROFILE_SYSTEM,
+  REVISE_NOTE,
+  REWRITE_SYSTEM,
+  analyzeJobUser,
+  coverSystem,
+  coverWordRange,
+  designSystem,
+  fence,
+  json,
+  matchUser,
+  parseProfileUser,
+  tailorSystem,
+} from "./prompts";
+import { auditOut, coverOut, designOut, jobAnalysisOut, matchOut, profileOut, rewriteOut, tailorOut, type AuditOut, type CoverOut, type TailorOut } from "./schemas";
+
+export interface StepContext {
+  llm: Llm;
+  signal?: AbortSignal;
+  progress?: (stage: string, message: string) => void;
+  now?: Date;
+}
+
+const MAX_JOB_CHARS = 40_000;
+const MAX_CV_CHARS = 60_000;
+
+const say = (ctx: StepContext, stage: string, message: string) => ctx.progress?.(stage, message);
+
+/** One line of plain text: no markdown, bullet characters or stray whitespace. */
+export function cleanLine(value: string): string {
+  return value
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/^\s*(?:[-–—•·▪■●○*]|\d+[.)])\s+/, "")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+const cleanList = (items: string[]) => items.map(cleanLine).filter(Boolean);
+
+const squash = (s: string) => s.normalize("NFKC").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
+
+/* ------------------------------------------------------------------ */
+/* 1. Job analysis                                                     */
+/* ------------------------------------------------------------------ */
+
+export async function analyzeJob(ctx: StepContext, input: { text: string; url?: string }): Promise<JobAnalysis> {
+  let text = input.text.replace(/\r\n?/g, "\n").trim();
+  if (text.length < 80) {
+    throw new AiError("bad_request", "That is too short to be a job description. Paste the full text of the posting.");
+  }
+  const warnings: string[] = [];
+  if (text.length > MAX_JOB_CHARS) {
+    text = text.slice(0, MAX_JOB_CHARS);
+    warnings.push("The posting is very long, so only the first part was analysed.");
+  }
+  say(ctx, "analyze", "Reading the job posting");
+  const out = await ctx.llm.generate({
+    step: "analyze-job",
+    system: ANALYZE_JOB_SYSTEM,
+    user: [{ type: "text", text: analyzeJobUser(text, input.url) }],
+    schema: jobAnalysisOut,
+    effort: "medium",
+    maxTokens: 12000,
+    signal: ctx.signal,
+  });
+  say(ctx, "keywords", "Verifying keywords against the posting");
+  const keywords = finalizeKeywords(out.keywords, text, { title: out.title });
+  if (!out.isJobPosting) warnings.push("This does not look like a job posting. Check that the full description was pasted.");
+  else if (text.length < 500) warnings.push("The posting is short, so the keyword list may be incomplete. Paste the full description if there is more.");
+  if (out.isJobPosting && keywords.length < 6) warnings.push("Only a few keywords could be confirmed in the text. The posting may be vague or incomplete.");
+  const { isJobPosting: _isJobPosting, keywords: _raw, ...rest } = out;
+  return jobAnalysisSchema.parse({
+    ...rest,
+    title: cleanLine(out.title),
+    company: cleanLine(out.company),
+    responsibilities: cleanList(out.responsibilities).slice(0, 8),
+    mustHaves: cleanList(out.mustHaves).slice(0, 8),
+    niceToHaves: cleanList(out.niceToHaves).slice(0, 8),
+    companyValues: cleanList(out.companyValues).slice(0, 8),
+    language: (out.language || "en").trim().toLowerCase().slice(0, 5),
+    keywords,
+    warnings,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* 2. Profile import                                                   */
+/* ------------------------------------------------------------------ */
+
+export async function parseProfile(
+  ctx: StepContext,
+  input: { text: string; filename?: string; pdfBase64?: string; warnings?: string[] },
+): Promise<ProfileParseResponse> {
+  const warnings = [...(input.warnings ?? [])];
+  let text = input.text.replace(/\r\n?/g, "\n").trim();
+  if (text.length < 60 && !input.pdfBase64) {
+    throw new AiError("bad_request", "There is not enough text here to build a profile. Upload your CV or paste its full text.");
+  }
+  if (text.length > MAX_CV_CHARS) {
+    text = text.slice(0, MAX_CV_CHARS);
+    warnings.push("The CV is very long, so only the first part was imported.");
+  }
+  say(ctx, "parse", "Reading your CV");
+  const user: UserBlock[] = [{ type: "text", text: parseProfileUser(text, input.filename ?? "cv", !!input.pdfBase64) }];
+  if (input.pdfBase64) user.push({ type: "pdf", base64: input.pdfBase64 });
+  const out = await ctx.llm.generate({
+    step: "parse-profile",
+    system: PARSE_PROFILE_SYSTEM,
+    user,
+    schema: profileOut,
+    effort: "medium",
+    maxTokens: 32000,
+    signal: ctx.signal,
+  });
+  say(ctx, "structure", "Organising your experience");
+  const profile: MasterProfile = {
+    ...emptyProfile(),
+    contact: {
+      fullName: cleanLine(out.contact.fullName),
+      headline: cleanLine(out.contact.headline),
+      email: out.contact.email.trim(),
+      phone: out.contact.phone.trim(),
+      location: cleanLine(out.contact.location),
+      links: out.contact.links.map((l) => ({ label: cleanLine(l.label), url: l.url.trim() })).filter((l) => l.url || l.label),
+    },
+    summary: out.summary.replace(/\s+/g, " ").trim(),
+    experience: out.experience.map((x) => ({ id: newId("exp"), title: cleanLine(x.title), company: cleanLine(x.company), location: cleanLine(x.location), startDate: cleanLine(x.startDate), endDate: cleanLine(x.endDate), description: x.description.replace(/\s+/g, " ").trim(), bullets: cleanList(x.bullets) })),
+    education: out.education.map((x) => ({ id: newId("edu"), degree: cleanLine(x.degree), field: cleanLine(x.field), institution: cleanLine(x.institution), location: cleanLine(x.location), startDate: cleanLine(x.startDate), endDate: cleanLine(x.endDate), details: cleanList(x.details) })),
+    skills: out.skills.map((g) => ({ id: newId("skill"), name: cleanLine(g.name), skills: cleanList(g.skills) })).filter((g) => g.skills.length),
+    projects: out.projects.map((p) => ({ id: newId("proj"), name: cleanLine(p.name), role: cleanLine(p.role), url: p.url.trim(), startDate: cleanLine(p.startDate), endDate: cleanLine(p.endDate), description: p.description.replace(/\s+/g, " ").trim(), bullets: cleanList(p.bullets), technologies: cleanList(p.technologies) })),
+    certifications: out.certifications.map((c) => ({ id: newId("cert"), name: cleanLine(c.name), issuer: cleanLine(c.issuer), date: cleanLine(c.date), credentialId: c.credentialId.trim(), url: c.url.trim() })).filter((c) => c.name),
+    languages: out.languages.map((l) => ({ id: newId("lang"), language: cleanLine(l.language), proficiency: cleanLine(l.proficiency) })).filter((l) => l.language),
+    custom: out.custom
+      .map((s) => ({ id: newId("sec"), title: cleanLine(s.title), items: s.items.map((i) => ({ id: newId("item"), heading: cleanLine(i.heading), subheading: cleanLine(i.subheading), date: cleanLine(i.date), bullets: cleanList(i.bullets) })) }))
+      .filter((s) => s.items.length),
+    rawText: text,
+    updatedAt: (ctx.now ?? new Date()).toISOString(),
+  };
+
+  // Fidelity check: the import must transcribe, not rewrite.
+  if (text.length > 200) {
+    const source = new Set(tokenize(text));
+    const bullets = [...profile.experience.flatMap((x) => x.bullets), ...profile.projects.flatMap((p) => p.bullets)];
+    const drifted = bullets.filter((b) => {
+      const toks = tokenize(b);
+      return toks.length >= 4 && toks.filter((t) => source.has(t)).length / toks.length < 0.8;
+    });
+    if (bullets.length > 0 && drifted.length / bullets.length > 0.15) {
+      warnings.push("Some lines may not match your original CV word for word. Please review the imported experience.");
+    }
+  }
+  if (!profile.contact.fullName) warnings.push("Your name could not be found. Add it under Contact.");
+  if (profile.experience.length === 0) warnings.push("No work experience was found. Add your roles if the CV has them.");
+  if (profile.experience.some((x) => !x.startDate)) warnings.push("Some roles have no dates. Add them so your years of experience can be worked out.");
+  return { profile, warnings: [...new Set([...warnings, ...cleanList(out.warnings)])].slice(0, 8) };
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. Keyword matching                                                 */
+/* ------------------------------------------------------------------ */
+
+/** Named things must be named in the profile: never upgraded by judgement. */
+const LITERAL_ONLY = new Set(["tool", "certification", "language"]);
+
+export async function matchKeywords(ctx: StepContext, input: { profile: MasterProfile; analysis: JobAnalysis }): Promise<KeywordMatch[]> {
+  const { profile, analysis } = input;
+  say(ctx, "match", "Comparing your profile with the job's keywords");
+  const deterministic = matchProfileKeywords(profile, analysis.keywords);
+  const missing = new Set(deterministic.filter((m) => m.status === "missing").map((m) => m.keywordId));
+  const candidates = analysis.keywords.filter((k) => missing.has(k.id) && !LITERAL_ONLY.has(k.category));
+  if (candidates.length === 0) return deterministic;
+  say(ctx, "evidence", "Looking for evidence of the remaining requirements");
+  const out = await ctx.llm.generate({
+    step: "match-keywords",
+    system: MATCH_SYSTEM,
+    user: [
+      {
+        type: "text",
+        text: matchUser(
+          profileToPlainText({ ...profile, rawText: "" }),
+          candidates.map((k) => ({ keywordId: k.id, term: k.term, category: k.category, fromPosting: k.evidence })),
+        ),
+      },
+    ],
+    schema: matchOut,
+    effort: "medium",
+    maxTokens: 8000,
+    signal: ctx.signal,
+  });
+  const allowed = new Set(candidates.map((k) => k.id));
+  const ai: KeywordMatch[] = out.matches
+    .filter((m) => m.supported && allowed.has(m.keywordId))
+    .map((m) => ({ keywordId: m.keywordId, status: "supported", evidence: m.quote }));
+  return mergeMatches(deterministic, ai, profile);
+}
+
+/* ------------------------------------------------------------------ */
+/* 4. Tailored CV                                                      */
+/* ------------------------------------------------------------------ */
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+function monthIndex(date: string, now: Date, isEnd: boolean): number | null {
+  const d = date.trim().toLowerCase();
+  if (/present|current|now|today|ongoing/.test(d)) return now.getFullYear() * 12 + now.getMonth();
+  const year = d.match(/\b(?:19|20)\d{2}\b/)?.[0];
+  if (!year) return null;
+  const word = d.match(/[a-z]{3,}/)?.[0]?.slice(0, 3);
+  let month = word ? MONTHS.indexOf(word) : -1;
+  if (month < 0) {
+    const m = d.replace(year, " ").match(/\b(\d{1,2})\b/);
+    month = m && +m[1] >= 1 && +m[1] <= 12 ? +m[1] - 1 : isEnd ? 11 : 0;
+  }
+  return +year * 12 + month;
+}
+
+/** Years of work experience from the profile's dated roles, overlaps counted once. */
+export function careerYears(profile: Pick<MasterProfile, "experience">, now = new Date()): number {
+  const spans: Array<[number, number]> = [];
+  for (const x of profile.experience) {
+    const start = monthIndex(x.startDate, now, false);
+    if (start === null) continue;
+    const end = monthIndex(x.endDate, now, true) ?? (x.endDate.trim() ? start : now.getFullYear() * 12 + now.getMonth());
+    if (end >= start) spans.push([start, end]);
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  let months = 0;
+  let cursor = -Infinity;
+  for (const [s, e] of spans) {
+    const from = Math.max(s, cursor + 1);
+    if (e >= from) months += e - from + 1;
+    cursor = Math.max(cursor, e);
+  }
+  return Math.floor(months / 12);
+}
+
+function profileForModel(profile: MasterProfile) {
+  return {
+    currentHeadline: profile.contact.headline,
+    location: profile.contact.location,
+    summary: profile.summary,
+    experience: profile.experience,
+    education: profile.education,
+    skills: profile.skills.map((g) => ({ name: g.name, skills: g.skills })),
+    projects: profile.projects,
+    certifications: profile.certifications.map((c) => ({ id: c.id, name: c.name, issuer: c.issuer, date: c.date })),
+    languages: profile.languages.map((l) => ({ language: l.language, proficiency: l.proficiency })),
+    customSections: profile.custom,
+    skillsConfirmedByCandidate: profile.confirmedSkills,
+    additionalFacts: profile.additionalFacts,
+  };
+}
+
+function jobBrief(analysis: JobAnalysis) {
+  return {
+    title: analysis.title,
+    company: analysis.company,
+    seniority: analysis.seniority,
+    summary: analysis.summary,
+    responsibilities: analysis.responsibilities,
+    mustHaves: analysis.mustHaves,
+    niceToHaves: analysis.niceToHaves,
+    yearsExperience: analysis.yearsExperience,
+    education: analysis.education,
+    aboutEmployer: analysis.companyAbout,
+    employerValues: analysis.companyValues,
+    hiringContact: analysis.hiringContact,
+  };
+}
+
+function keywordBrief(keywords: JobKeyword[], matches: KeywordMatch[]) {
+  const byId = new Map(matches.map((m) => [m.keywordId, m]));
+  const use = usableKeywords(keywords, matches).map((k) => {
+    const m = byId.get(k.id);
+    return {
+      term: k.term,
+      importance: k.importance,
+      category: k.category,
+      evidence:
+        m?.status === "variant"
+          ? `worded differently in the profile: "${m.evidence}"`
+          : m?.status === "supported"
+            ? `demonstrated by: "${m.evidence}"`
+            : "named in the profile",
+    };
+  });
+  const never = gapKeywords(keywords, matches).map((k) => (k.variants.length ? `${k.term} (also: ${k.variants.slice(0, 4).join(", ")})` : k.term));
+  return { use, never };
+}
+
+function factsBlock(profile: MasterProfile, now: Date): string {
+  const years = careerYears(profile, now);
+  const current = profile.experience[0];
+  return `<facts>\n${json({
+    totalYearsOfExperience: years > 0 ? years : "unknown (do not state a number of years)",
+    mostRecentTitle: current?.title ?? "",
+    today: now.toISOString().slice(0, 10),
+  })}\n</facts>`;
+}
+
+function tailorUser(req: TailorRequest, now: Date): string {
+  const focus = req.options.focus.trim();
+  return [
+    `<job>\n${json(jobBrief(req.analysis))}\n</job>`,
+    `<keywords>\n${json(keywordBrief(req.analysis.keywords, req.matches))}\n</keywords>`,
+    fence("candidate_profile", json(profileForModel(req.profile))),
+    factsBlock(req.profile, now),
+    focus ? `${fence("candidate_request", focus)}\nThe candidate asks for this emphasis. Follow it where it does not conflict with rule 1.` : "",
+    "Tailor the CV for this job.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** Merge the model's text onto the profile's facts. Facts never come from the model. */
+export function applyTailoring(req: TailorRequest, out: TailorOut): { resume: ResumeDoc; notes: string[] } {
+  const { profile, analysis, matches } = req;
+  const notes: string[] = [];
+  const gaps = gapKeywords(analysis.keywords, matches);
+  const isGap = (text: string) => gaps.some((k) => findKeyword(text, k).count > 0 && findKeyword(profileToPlainText(profile), k).count === 0);
+
+  const exp = new Map(out.experience.map((x) => [x.id, x]));
+  const edu = new Map(out.education.map((x) => [x.id, x]));
+  const proj = new Map(out.projects.map((x) => [x.id, x]));
+  const custom = new Map(out.customSections.map((x) => [x.id, x]));
+
+  const removed: string[] = [];
+  const seen = new Set<string>();
+  const skills = out.skills
+    .map((g) => ({
+      id: newId("skill"),
+      name: cleanLine(g.name),
+      skills: cleanList(g.skills).filter((s) => {
+        const key = s.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        if (isGap(s)) {
+          removed.push(s);
+          return false;
+        }
+        return true;
+      }),
+    }))
+    .filter((g) => g.skills.length > 0);
+  if (removed.length) notes.push(`Left out ${removed.map((s) => `“${s}”`).join(", ")}: the posting asks for ${removed.length === 1 ? "it" : "them"}, but your profile does not show ${removed.length === 1 ? "it" : "them"}.`);
+
+  const certOrder = out.certificationIds.filter((id) => profile.certifications.some((c) => c.id === id));
+  const certifications = certOrder.length
+    ? certOrder.map((id) => profile.certifications.find((c) => c.id === id)!)
+    : profile.certifications;
+
+  const hidden: SectionKey[] = [];
+  const customSections = profile.custom.map((s) => {
+    const o = custom.get(s.id);
+    if (!o || !o.include) {
+      hidden.push(`custom:${s.id}`);
+      return s;
+    }
+    const items = new Map(o.items.map((i) => [i.id, i]));
+    const kept = s.items
+      .filter((i) => items.get(i.id)?.include !== false)
+      .map((i) => {
+        const oi = items.get(i.id);
+        return oi && oi.bullets.length ? { ...i, bullets: cleanList(oi.bullets) } : i;
+      });
+    return { ...s, items: kept.length ? kept : s.items };
+  });
+
+  const resume: ResumeDoc = {
+    contact: { ...profile.contact, headline: cleanLine(out.headline) || profile.contact.headline },
+    summary: out.summary.replace(/\s+/g, " ").trim() || profile.summary,
+    experience: profile.experience.map((p) => {
+      const o = exp.get(p.id);
+      return o ? { ...p, description: o.description.replace(/\s+/g, " ").trim(), bullets: cleanList(o.bullets) } : p;
+    }),
+    education: profile.education.map((p) => {
+      const o = edu.get(p.id);
+      return o ? { ...p, details: cleanList(o.details) } : p;
+    }),
+    skills: skills.length ? skills : profile.skills,
+    projects: profile.projects
+      .filter((p) => proj.get(p.id)?.include)
+      .map((p) => {
+        const o = proj.get(p.id)!;
+        const tech = cleanList(o.technologies).filter((t) => !isGap(t));
+        return { ...p, description: o.description.replace(/\s+/g, " ").trim(), bullets: cleanList(o.bullets), technologies: tech.length ? tech : p.technologies };
+      }),
+    certifications,
+    languages: profile.languages,
+    custom: customSections,
+    sectionOrder: [],
+    hiddenSections: hidden,
+    sectionTitles: {},
+  };
+
+  const preferred = req.designContent?.sectionOrder.length ? req.designContent.sectionOrder : out.sectionOrder;
+  const order: SectionKey[] = [];
+  for (const k of [...preferred, ...SECTION_KINDS]) if (!order.includes(k)) order.push(k);
+  if (order[0] !== "summary" && !req.designContent?.sectionOrder.length) {
+    order.splice(order.indexOf("summary"), 1);
+    order.unshift("summary");
+  }
+  for (const k of defaultSectionOrder(resume)) if (!order.includes(k)) order.push(k);
+  resume.sectionOrder = order;
+  return { resume, notes: [...cleanList(out.notes), ...notes] };
+}
+
+/** The draft as labelled lines, using the same location names as integrity flags. */
+export function resumeForReview(resume: ResumeDoc): string {
+  const lines: string[] = [`Headline: ${resume.contact.headline}`, `Summary: ${resume.summary}`];
+  for (const x of resume.experience) {
+    const base = `Work Experience › ${x.company || x.title}`;
+    lines.push(`${base} (${x.title}, ${x.startDate} – ${x.endDate})`);
+    if (x.description) lines.push(`${base} › description: ${x.description}`);
+    x.bullets.forEach((b, i) => lines.push(`${base} › bullet ${i + 1}: ${b}`));
+  }
+  for (const p of resume.projects) {
+    const base = `Projects › ${p.name}`;
+    if (p.description) lines.push(`${base} › description: ${p.description}`);
+    p.bullets.forEach((b, i) => lines.push(`${base} › bullet ${i + 1}: ${b}`));
+    if (p.technologies.length) lines.push(`${base} › technologies: ${p.technologies.join(", ")}`);
+  }
+  for (const g of resume.skills) lines.push(`Skills › ${g.name || "Skills"}: ${g.skills.join(", ")}`);
+  for (const e of resume.education) e.details.forEach((d, i) => lines.push(`Education › ${e.institution || e.degree} › detail ${i + 1}: ${d}`));
+  return lines.join("\n");
+}
+
+function aiFlagId(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return `flag_ai_${(h >>> 0).toString(36)}`;
+}
+
+function auditFlags(issues: AuditOut["issues"], reviewText: string, existing: IntegrityFlag[]): IntegrityFlag[] {
+  const flat = squash(reviewText);
+  const out: IntegrityFlag[] = [];
+  for (const issue of issues) {
+    const text = issue.text.trim();
+    // An issue must point at words that are really in the draft.
+    if (text.length < 2 || !flat.includes(squash(text))) continue;
+    if (existing.some((f) => squash(text).includes(squash(f.text)) && f.type === issue.type)) continue;
+    out.push({
+      id: aiFlagId(`${issue.type}|${text}`),
+      severity: issue.severity,
+      type: issue.type,
+      location: cleanLine(issue.location),
+      text,
+      reason: cleanLine(issue.reason),
+      suggestion: cleanLine(issue.fix),
+      source: "ai",
+      dismissed: false,
+    });
+  }
+  return out;
+}
+
+interface Evaluated {
+  resume: ResumeDoc;
+  notes: string[];
+  flags: IntegrityFlag[];
+  report: AtsReport;
+}
+
+function evaluate(req: TailorRequest, out: TailorOut, now: Date): Evaluated {
+  const { resume, notes } = applyTailoring(req, out);
+  const flags = checkIntegrity(resume, req.profile, { keywords: req.analysis.keywords, matches: req.matches, currentYear: now.getFullYear() });
+  const report = scoreResume(resume, req.analysis, { matches: req.matches });
+  return { resume, notes, flags, report };
+}
+
+function reviewFindings(req: TailorRequest, ev: Evaluated, audit: IntegrityFlag[]): { findings: string[]; serious: boolean } {
+  const findings: string[] = [];
+  let serious = false;
+  for (const f of [...ev.flags, ...audit]) {
+    if (f.severity === "low" || f.type === "changed_fact") continue;
+    serious = true;
+    findings.push(`${f.location}: "${f.text}" — ${f.reason}${f.suggestion && f.source === "ai" ? ` Suggested: ${f.suggestion}` : ""}`);
+  }
+  const status = new Map(req.matches.map((m) => [m.keywordId, m]));
+  const usable = (id: string) => (status.get(id)?.status ?? "missing") !== "missing";
+  const unused = ev.report.coverage.filter((c) => !c.found && usable(c.keywordId) && c.importance !== "bonus");
+  if (unused.length) {
+    if (unused.some((c) => c.importance === "must")) serious = true;
+    findings.push(
+      `Supported keywords missing from the draft: ${unused
+        .map((c) => `"${c.term}"${status.get(c.keywordId)?.evidence ? ` (evidence: "${status.get(c.keywordId)!.evidence}")` : ""}`)
+        .join("; ")}.`,
+    );
+  }
+  const reworded = ev.report.coverage.filter((c) => c.matchType === "variant" && usable(c.keywordId) && c.importance !== "bonus");
+  if (reworded.length) findings.push(`These keywords appear only in other wording; use the posting's exact wording: ${reworded.map((c) => `"${c.term}"`).join(", ")}.`);
+  const notSkills = ev.report.coverage.filter((c) => c.found && c.importance === "must" && ["hard_skill", "tool", "methodology"].includes(c.category) && !c.zones.includes("skills"));
+  if (notSkills.length) findings.push(`Must-have skills not listed in the skills section: ${notSkills.map((c) => `"${c.term}"`).join(", ")}.`);
+  for (const id of ["kw-stuffing", "ct-summary", "ct-bullets", "ct-verbs", "ct-variety", "ct-fillers"]) {
+    const check = ev.report.checks.find((c) => c.id === id);
+    if (check && check.status !== "pass") findings.push(`${check.label}: ${check.detail}`);
+  }
+  return { findings, serious: serious || findings.length >= 3 };
+}
+
+const highCount = (flags: IntegrityFlag[]) => flags.filter((f) => f.severity === "high").length;
+
+export async function tailorResume(ctx: StepContext, req: TailorRequest): Promise<TailorResponse> {
+  const now = ctx.now ?? new Date();
+  const system = tailorSystem(req.options, req.analysis, careerYears(req.profile, now));
+  const user = tailorUser(req, now);
+
+  say(ctx, "draft", "Drafting your tailored CV");
+  const draft = await ctx.llm.generate({ step: "tailor-draft", system, user: [{ type: "text", text: user }], schema: tailorOut, effort: "high", maxTokens: 32000, signal: ctx.signal });
+  let best = evaluate(req, draft, now);
+
+  say(ctx, "audit", "Fact-checking every line against your profile");
+  const reviewText = resumeForReview(best.resume);
+  let audit: IntegrityFlag[] = [];
+  try {
+    const result = await ctx.llm.generate({
+      step: "tailor-audit",
+      system: AUDIT_SYSTEM,
+      user: [
+        {
+          type: "text",
+          text: [
+            fence("candidate_record", json(profileForModel(req.profile))),
+            factsBlock(req.profile, now),
+            `<supported_keywords>\n${json(keywordBrief(req.analysis.keywords, req.matches).use)}\n</supported_keywords>`,
+            fence("tailored_cv", reviewText),
+            "Check the tailored CV against the record.",
+          ].join("\n\n"),
+        },
+      ],
+      schema: auditOut,
+      effort: "medium",
+      maxTokens: 12000,
+      signal: ctx.signal,
+    });
+    audit = auditFlags(result.issues, reviewText, best.flags);
+  } catch (err) {
+    // The deterministic checks still stand; only a cancelled request stops the run.
+    if (ctx.signal?.aborted) throw err;
+  }
+
+  const review = reviewFindings(req, best, audit);
+  if (review.serious) {
+    say(ctx, "revise", "Correcting the draft and strengthening keyword coverage");
+    try {
+      const revised = await ctx.llm.generate({
+        step: "tailor-revise",
+        system,
+        user: [
+          {
+            type: "text",
+            text: [user, REVISE_NOTE, `<draft>\n${json(draft)}\n</draft>`, `<review>\n${review.findings.map((f) => `- ${f}`).join("\n")}\n</review>`, "Return the corrected CV."].join("\n\n"),
+          },
+        ],
+        schema: tailorOut,
+        effort: "high",
+        maxTokens: 32000,
+        signal: ctx.signal,
+      });
+      const next = evaluate(req, revised, now);
+      const nextText = squash(resumeForReview(next.resume));
+      const stillThere = audit.filter((f) => nextText.includes(squash(f.text)));
+      const before = highCount(best.flags) + highCount(audit);
+      const after = highCount(next.flags) + highCount(stillThere);
+      if (after < before || (after === before && next.report.score >= best.report.score)) {
+        best = next;
+        audit = stillThere;
+      }
+    } catch (err) {
+      if (ctx.signal?.aborted) throw err;
+    }
+  }
+
+  say(ctx, "score", "Scoring the result");
+  const notes = [...best.notes];
+  const open = [...best.flags, ...audit].filter((f) => f.severity !== "low").length;
+  if (open > 0) notes.push(`${open} line${open === 1 ? "" : "s"} could not be fully verified against your profile. Review the flagged items before sending.`);
+  return { resume: best.resume, integrity: [...best.flags, ...audit], notes: [...new Set(notes)].slice(0, 8) };
+}
+
+/* ------------------------------------------------------------------ */
+/* 5. Cover letter                                                     */
+/* ------------------------------------------------------------------ */
+
+const LETTER_CLICHES = ["i am writing to", "perfect fit", "team player", "hit the ground running", "proven track record", "esteemed", "passionate about", "i believe i", "think outside the box", "to whom it may concern"];
+
+export function letterDate(now: Date, language: string, spelling: string): string {
+  const lang = (language || "en").toLowerCase();
+  const locale = lang.startsWith("en") ? (spelling === "us" ? "en-US" : "en-GB") : lang;
+  try {
+    return new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(now);
+  } catch {
+    return new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" }).format(now);
+  }
+}
+
+function buildLetter(out: CoverOut, req: CoverLetterRequest, now: Date): CoverLetter {
+  const lang = req.options.language && req.options.language !== "auto" ? req.options.language : req.analysis.language;
+  const spelling = req.options.spelling !== "auto" ? req.options.spelling : req.analysis.spelling;
+  return {
+    ...emptyCoverLetter(),
+    date: letterDate(now, lang, spelling),
+    recipientName: cleanLine(out.recipientName),
+    recipientTitle: cleanLine(out.recipientTitle),
+    company: req.analysis.company,
+    companyAddress: "",
+    subject: cleanLine(out.subject),
+    greeting: cleanLine(out.greeting),
+    paragraphs: out.paragraphs.map((p) => p.replace(/\s+/g, " ").replace(/\*\*(.+?)\*\*/g, "$1").trim()).filter(Boolean),
+    closing: cleanLine(out.closing),
+    signature: req.profile.contact.fullName,
+  };
+}
+
+function letterProblems(letter: CoverLetter, req: CoverLetterRequest, flags: IntegrityFlag[]): string[] {
+  const problems: string[] = [];
+  const body = coverLetterBody(letter);
+  const words = countWords(body);
+  const [min, max] = coverWordRange(req.options.coverLength);
+  if (words < min * 0.9) problems.push(`The letter is ${words} words; it should be ${min} to ${max}.`);
+  if (words > max * 1.1) problems.push(`The letter is ${words} words; cut it to ${min} to ${max}.`);
+  if (letter.paragraphs.length < 3 || letter.paragraphs.length > 5) problems.push("Use three to five paragraphs.");
+  if (req.analysis.title && findKeyword(body, { term: req.analysis.title }).count === 0) problems.push(`Name the role by its exact title: "${req.analysis.title}".`);
+  if (req.analysis.company && !squash(body).includes(squash(req.analysis.company))) problems.push(`Name the employer: "${req.analysis.company}".`);
+  for (const f of flags) if (f.severity !== "low") problems.push(`${f.location}: "${f.text}" — ${f.reason}`);
+  const lower = squash(body);
+  const cliches = LETTER_CLICHES.filter((c) => lower.includes(c));
+  if (cliches.length) problems.push(`Replace the stock phrases: ${cliches.map((c) => `"${c}"`).join(", ")}.`);
+  const top = usableKeywords(req.analysis.keywords, req.matches).filter((k) => k.importance !== "bonus").slice(0, 8);
+  const used = top.filter((k) => findKeyword(body, k).count > 0);
+  if (top.length >= 4 && used.length < 3) problems.push(`Work in more of the posting's keywords where the evidence supports them: ${top.filter((k) => !used.includes(k)).slice(0, 5).map((k) => `"${k.term}"`).join(", ")}.`);
+  return problems;
+}
+
+export async function writeCoverLetter(ctx: StepContext, req: CoverLetterRequest): Promise<CoverLetterResponse> {
+  const now = ctx.now ?? new Date();
+  const system = coverSystem(req.options, req.analysis);
+  const focus = req.options.focus.trim();
+  const user = [
+    `<job>\n${json(jobBrief(req.analysis))}\n</job>`,
+    `<keywords>\n${json(keywordBrief(req.analysis.keywords, req.matches))}\n</keywords>`,
+    fence("tailored_cv", resumeForReview(req.resume)),
+    fence("candidate_profile", json(profileForModel(req.profile))),
+    factsBlock(req.profile, now),
+    focus ? `${fence("candidate_request", focus)}\nThe candidate asks for this emphasis. Follow it where it does not conflict with the facts.` : "",
+    "Write the cover letter.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const check = (letter: CoverLetter) =>
+    checkCoverLetterIntegrity(letter, req.profile, { keywords: req.analysis.keywords, matches: req.matches, currentYear: now.getFullYear() });
+
+  say(ctx, "letter", "Writing your cover letter");
+  const draft = await ctx.llm.generate({ step: "cover-draft", system, user: [{ type: "text", text: user }], schema: coverOut, effort: "high", maxTokens: 8000, signal: ctx.signal });
+  let letter = buildLetter(draft, req, now);
+  let flags = check(letter);
+  let problems = letterProblems(letter, req, flags);
+
+  if (problems.length > 0) {
+    say(ctx, "letter-revise", "Checking facts and tightening the letter");
+    try {
+      const revised = await ctx.llm.generate({
+        step: "cover-revise",
+        system,
+        user: [
+          {
+            type: "text",
+            text: [user, `Below are your draft and a review of it. Return the complete corrected letter in the same format, fixing every point and changing nothing else.`, `<draft>\n${json(draft)}\n</draft>`, `<review>\n${problems.map((p) => `- ${p}`).join("\n")}\n</review>`].join("\n\n"),
+          },
+        ],
+        schema: coverOut,
+        effort: "medium",
+        maxTokens: 8000,
+        signal: ctx.signal,
+      });
+      const next = buildLetter(revised, req, now);
+      const nextFlags = check(next);
+      const nextProblems = letterProblems(next, req, nextFlags);
+      if (highCount(nextFlags) < highCount(flags) || (highCount(nextFlags) === highCount(flags) && nextProblems.length <= problems.length)) {
+        letter = next;
+        flags = nextFlags;
+        problems = nextProblems;
+      }
+    } catch (err) {
+      if (ctx.signal?.aborted) throw err;
+    }
+  }
+  return { coverLetter: letter, integrity: flags };
+}
+
+/* ------------------------------------------------------------------ */
+/* 6. Rewrite one passage                                              */
+/* ------------------------------------------------------------------ */
+
+export async function rewriteText(ctx: StepContext, req: RewriteRequest): Promise<RewriteResponse> {
+  const text = req.text.trim();
+  if (!text) throw new AiError("bad_request", "There is no text to rewrite.");
+  say(ctx, "rewrite", "Rewriting");
+  const user = [
+    fence("original", text, `kind="${req.kind}"`),
+    fence("instruction", req.instruction.trim() || "Make it stronger and clearer for this job."),
+    req.jobTitle ? `<job_title>${cleanLine(req.jobTitle)}</job_title>` : "",
+    req.keywords.length ? `<keywords>\n${json(req.keywords.slice(0, 20))}\n</keywords>` : "",
+    fence("facts", req.factsContext.trim() || text),
+    req.language ? `Write in the language with code "${req.language}".` : "Write in the language of the original.",
+    "Return three alternatives.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const out = await ctx.llm.generate({ step: "rewrite", system: REWRITE_SYSTEM, user: [{ type: "text", text: user }], schema: rewriteOut, effort: "low", maxTokens: 3000, signal: ctx.signal });
+  const known = new Set(extractNumbers(`${text}\n${req.factsContext}`).map((n) => `${n.kind}:${n.value}`));
+  const clean = (value: string) => (req.kind === "paragraph" || req.kind === "summary" ? value.replace(/\s+/g, " ").trim() : cleanLine(value));
+  const options = [...new Set(out.options.map(clean).filter(Boolean))]
+    .filter((o) => squash(o) !== squash(text))
+    .filter((o) => extractNumbers(o).every((n) => known.has(`${n.kind}:${n.value}`)));
+  if (options.length === 0) {
+    throw new AiError("internal", "No rewrite stayed within your facts. Try a different instruction.");
+  }
+  return { options: options.slice(0, 3) };
+}
+
+/* ------------------------------------------------------------------ */
+/* 7. Design from a sample CV                                          */
+/* ------------------------------------------------------------------ */
+
+export async function analyzeDesign(
+  ctx: StepContext,
+  input: { base64: string; mediaType: "application/pdf" | "image/png" | "image/jpeg" | "image/webp"; hints?: PdfLayoutHints | null },
+): Promise<DesignAnalyzeResponse> {
+  say(ctx, "look", "Studying the sample's layout, fonts and colours");
+  const hints = input.hints
+    ? `\n\nMeasurements read from the PDF file itself (reliable for sizes; font names are the embedded ones and may need mapping to the closest available font):\n${json(input.hints)}`
+    : "";
+  const user: UserBlock[] = [
+    input.mediaType === "application/pdf" ? { type: "pdf", base64: input.base64 } : { type: "image", mediaType: input.mediaType, base64: input.base64 },
+    { type: "text", text: `The attached file is a sample CV whose design should be reproduced.${hints}\n\nDescribe its design as the specification.` },
+  ];
+  const out = await ctx.llm.generate({ step: "analyze-design", system: designSystem(), user, schema: designOut, effort: "high", maxTokens: 8000, signal: ctx.signal });
+  say(ctx, "build", "Building the design");
+
+  const sidebar = out.layout !== "single";
+  const photo = out.header.photo !== "none";
+  const atsNotes: string[] = [];
+  if (sidebar) atsNotes.push("Two-column layout: text is exported in reading order, but a few older ATS parsers can still mix columns. Use the Word export for strict application forms.");
+  if (photo) atsNotes.push("Photo: fine in regions where photos are customary, but many ATS and US/UK employers prefer none.");
+  if (!sidebar && !photo) atsNotes.push("Single column without graphics: safe for every ATS.");
+
+  const design = normalizeDesignSpec({
+    id: newId("design"),
+    name: cleanLine(out.name) || "Sample design",
+    description: cleanLine(out.description),
+    source: "sample",
+    page: {
+      size: input.hints ? (Math.abs(input.hints.pageWidthPt - 612) < 6 ? "Letter" : "A4") : out.pageSize,
+      margin: out.marginMm,
+    },
+    layout: { type: out.layout, sidebarWidth: out.sidebarWidthPercent, sidebarBlocks: sidebar ? out.sidebarBlocks : [] },
+    colors: out.colors,
+    fonts: { heading: out.headingFont, body: out.bodyFont, baseSize: out.baseSizePt, lineHeight: out.lineHeight },
+    header: {
+      align: out.header.align,
+      style: out.header.style,
+      nameSize: out.header.nameSizePt,
+      nameWeight: Number(out.header.nameWeight),
+      nameCase: out.header.nameCase,
+      nameLetterSpacing: out.header.nameLetterSpacingEm,
+      nameColor: out.header.nameColor,
+      headlineStyle: out.header.headlineStyle,
+      contactLayout: out.header.contactLayout,
+      contactSeparator: out.header.contactSeparator,
+      contactIcons: out.header.contactIcons,
+      photo: out.header.photo,
+    },
+    sectionHeading: {
+      case: out.sectionHeading.case,
+      size: out.sectionHeading.sizePt,
+      weight: Number(out.sectionHeading.weight),
+      letterSpacing: out.sectionHeading.letterSpacingEm,
+      color: out.sectionHeading.color,
+      decoration: out.sectionHeading.decoration,
+      align: out.sectionHeading.align,
+    },
+    entry: { ...out.entry, titleWeight: Number(out.entry.titleWeight) },
+    skills: out.skills,
+    spacing: { section: out.sectionSpacingPt, item: out.itemSpacingPt },
+    content: {
+      sectionOrder: out.sectionOrder,
+      sectionTitles: Object.fromEntries(out.sectionTitles.map((t) => [t.section, cleanLine(t.title)]).filter(([, t]) => t)),
+    },
+    ats: { safety: sidebar && photo ? "low" : sidebar || photo ? "medium" : "high", notes: atsNotes },
+  });
+
+  // Whatever the sample looked like, the result has to stay readable.
+  const c = design.colors;
+  c.text = readableOn(c.pageBg, c.text, 7);
+  c.heading = readableOn(c.pageBg, c.heading, 4.5);
+  c.muted = readableOn(c.pageBg, c.muted, 4.5);
+  c.accent = contrastRatio(c.accent, c.pageBg) >= 3 ? c.accent : c.heading;
+  c.sidebarText = readableOn(c.sidebarBg, c.sidebarText, 4.5);
+  c.headerText = readableOn(c.headerBg, c.headerText, 4.5);
+
+  return { design, observations: cleanList(out.observations).slice(0, 6) };
+}

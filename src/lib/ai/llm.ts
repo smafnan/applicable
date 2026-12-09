@@ -1,0 +1,159 @@
+/**
+ * The one place that talks to the Claude API. Everything else depends on the
+ * small `Llm` interface, so the pipeline can be tested with a fake.
+ */
+import Anthropic from "@anthropic-ai/sdk";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import type { z } from "zod";
+import type { ApiErrorBody, ApiErrorCode } from "@/lib/api-types";
+
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+export type UserBlock =
+  | { type: "text"; text: string }
+  | { type: "pdf"; base64: string }
+  | { type: "image"; mediaType: "image/png" | "image/jpeg" | "image/webp"; base64: string };
+
+export interface LlmRequest<T> {
+  /** Pipeline step name: used by test doubles and logs. */
+  step: string;
+  system: string;
+  user: UserBlock[];
+  schema: z.ZodType<T>;
+  maxTokens?: number;
+  effort?: Effort;
+  signal?: AbortSignal;
+}
+
+export interface Llm {
+  readonly model: string;
+  generate<T>(req: LlmRequest<T>): Promise<T>;
+}
+
+/** A failure with a message that is safe to show to the user. */
+export class AiError extends Error {
+  readonly code: ApiErrorCode;
+  constructor(code: ApiErrorCode, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "AiError";
+    this.code = code;
+  }
+  get body(): ApiErrorBody {
+    return { code: this.code, message: this.message };
+  }
+}
+
+const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+
+function toContent(blocks: UserBlock[]) {
+  // Documents and images go before text, as the API recommends.
+  const order = { pdf: 0, image: 0, text: 1 } as const;
+  return [...blocks]
+    .sort((a, b) => order[a.type] - order[b.type])
+    .map((b) => {
+      if (b.type === "text") return { type: "text" as const, text: b.text };
+      if (b.type === "pdf") {
+        return { type: "document" as const, source: { type: "base64" as const, media_type: "application/pdf" as const, data: b.base64 } };
+      }
+      return { type: "image" as const, source: { type: "base64" as const, media_type: b.mediaType, data: b.base64 } };
+    });
+}
+
+interface Finished {
+  stop_reason: string | null;
+  parsed_output?: unknown;
+  content: Array<{ type: string; text?: string }>;
+}
+
+export function createAnthropicLlm(opts: { apiKey: string; model: string }): Llm {
+  const client = new Anthropic({ apiKey: opts.apiKey, maxRetries: 2, timeout: 290_000 });
+  // If the model declines a request for policy reasons, let the API retry on its
+  // default substitute model rather than failing the step.
+  const useFallbacks = process.env.APPLICABLE_DISABLE_FALLBACKS !== "1" && !opts.model.includes("haiku");
+
+  return {
+    model: opts.model,
+    async generate<T>(req: LlmRequest<T>): Promise<T> {
+      const base = {
+        model: opts.model,
+        max_tokens: req.maxTokens ?? 16000,
+        system: req.system,
+        messages: [{ role: "user" as const, content: toContent(req.user) }],
+        thinking: { type: "adaptive" as const },
+        output_config: { effort: req.effort ?? "medium", format: zodOutputFormat(req.schema) },
+      };
+      let message: Finished;
+      if (useFallbacks) {
+        const stream = client.beta.messages.stream({ ...base, betas: [FALLBACK_BETA], fallbacks: "default" }, { signal: req.signal });
+        message = (await stream.finalMessage()) as unknown as Finished;
+      } else {
+        const stream = client.messages.stream(base, { signal: req.signal });
+        message = (await stream.finalMessage()) as unknown as Finished;
+      }
+      if (message.stop_reason === "refusal") {
+        throw new AiError("refused", "The AI declined this request. Check the pasted text for anything unusual and try again.");
+      }
+      if (message.stop_reason === "max_tokens" || message.stop_reason === "model_context_window_exceeded") {
+        throw new AiError("truncated", "The response was cut off because the input is very long. Shorten the job description or your profile and try again.");
+      }
+      let value: unknown = message.parsed_output;
+      if (value === undefined || value === null) {
+        const text = message.content.filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
+        try {
+          value = JSON.parse(text);
+        } catch (cause) {
+          throw new AiError("internal", "The AI returned an answer that could not be read. Please try again.", { cause });
+        }
+      }
+      const checked = req.schema.safeParse(value);
+      if (!checked.success) {
+        throw new AiError("internal", "The AI returned an answer in an unexpected shape. Please try again.", { cause: checked.error });
+      }
+      return checked.data;
+    },
+  };
+}
+
+/** Maps any thrown value to an error body that is safe to send to the browser. */
+export function toErrorBody(err: unknown): ApiErrorBody {
+  if (err && typeof err === "object" && "body" in err && err instanceof Error) {
+    const body = (err as { body?: ApiErrorBody }).body;
+    if (body && typeof body.code === "string" && typeof body.message === "string") return body;
+  }
+  if (err instanceof Anthropic.AuthenticationError) {
+    return { code: "invalid_api_key", message: "The Claude API key was rejected. Check the key in Settings." };
+  }
+  if (err instanceof Anthropic.PermissionDeniedError) {
+    return { code: "invalid_api_key", message: "This Claude API key is not allowed to use the selected model. Pick another model in Settings or check the key's permissions." };
+  }
+  if (err instanceof Anthropic.NotFoundError) {
+    return { code: "bad_request", message: "The selected AI model is not available for this API key. Pick another model in Settings." };
+  }
+  if (err instanceof Anthropic.RateLimitError) {
+    return { code: "rate_limited", message: "The Claude API rate limit was reached. Wait a minute and try again." };
+  }
+  if (err instanceof Anthropic.APIConnectionTimeoutError) {
+    return { code: "timeout", message: "The AI took too long to answer. Please try again." };
+  }
+  if (err instanceof Anthropic.APIUserAbortError) {
+    return { code: "timeout", message: "The request was cancelled." };
+  }
+  if (err instanceof Anthropic.APIConnectionError) {
+    return { code: "overloaded", message: "Could not reach the Claude API. Check the connection and try again." };
+  }
+  if (err instanceof Anthropic.APIError) {
+    const status = typeof err.status === "number" ? err.status : 0;
+    const text = String(err.message ?? "").toLowerCase();
+    if (status === 413 || text.includes("too long") || text.includes("too large")) {
+      return { code: "too_large", message: "The input is too long for the AI model. Shorten the job description or your profile and try again." };
+    }
+    if (status === 529 || status === 503 || status === 502 || status >= 500) {
+      return { code: "overloaded", message: "The Claude API is busy right now. Please try again in a moment." };
+    }
+    if (text.includes("credit balance") || text.includes("billing")) {
+      return { code: "invalid_api_key", message: "The Claude API account for this key has no credit. Add credit in the Claude Console or use another key." };
+    }
+    return { code: "internal", message: "The AI request failed. Please try again." };
+  }
+  return { code: "internal", message: "Something went wrong. Please try again." };
+}
