@@ -9,7 +9,7 @@ import { ApiError } from "@/lib/api-types";
 import { api, isAbort } from "@/lib/api-client";
 import { useAiStatus } from "@/lib/hooks/use-ai-status";
 import { emptyProfile, isProfileUsable } from "@/lib/resume";
-import { useAppStore, useHydrated } from "@/lib/store";
+import { flushAppStore, useAppStore, useHydrated } from "@/lib/store";
 import type { MasterProfile } from "@/lib/types";
 import { formatRelativeTime } from "@/lib/utils";
 
@@ -103,6 +103,7 @@ export function ProfilePage() {
       contact: { ...next.contact, photo: prev?.contact.photo ?? next.contact.photo },
       updatedAt: new Date().toISOString(),
     });
+    void flushAppStore();
     setWarnings(notes);
     setImportOpen(false);
     toast.success("Profile imported", { description: "Check each section — this is what every application is written from." });
