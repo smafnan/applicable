@@ -476,16 +476,23 @@ function metaContent(doc: Document, selectors: string[]): string {
 
 /** "Acme hiring Data Analyst in Berlin, Germany | LinkedIn" -> its parts; null for any other title. */
 export function parseLinkedInTitle(pageTitle: string): PageMeta | null {
-  const suffix = " | linkedin";
-  if (!pageTitle.toLowerCase().endsWith(suffix)) return null;
-  const rest = pageTitle.slice(0, -suffix.length);
-  const lower = rest.toLowerCase();
-  const hiring = lower.indexOf(" hiring ");
-  if (hiring < 1) return null;
-  const inAt = lower.indexOf(" in ", hiring + " hiring ".length + 1);
-  if (inAt < 0 || inAt + " in ".length >= rest.length) return null;
-  // Company before the first " hiring ", location after the first " in " that follows the title.
-  return { company: rest.slice(0, hiring), title: rest.slice(hiring + " hiring ".length, inAt), location: rest.slice(inAt + " in ".length) };
+  // Separate searches for fixed words run in linear time, unlike one pattern with three lazy groups.
+  // They are case-insensitive regex searches rather than indexOf on a lower-cased copy, whose
+  // positions can differ from the original's ("İ" lower-cases to two characters).
+  const suffix = / \| linkedin$/i.exec(pageTitle);
+  if (!suffix) return null;
+  const rest = pageTitle.slice(0, suffix.index);
+  // Company before the first " hiring " (at least one character in), location after the first " in " that follows the title.
+  const hiring = / hiring /gi;
+  hiring.lastIndex = 1;
+  const hiringAt = hiring.exec(rest)?.index;
+  if (hiringAt === undefined) return null;
+  const titleAt = hiringAt + " hiring ".length;
+  const inWord = / in /gi;
+  inWord.lastIndex = titleAt + 1;
+  const inAt = inWord.exec(rest)?.index;
+  if (inAt === undefined || inAt + " in ".length >= rest.length) return null;
+  return { company: rest.slice(0, hiringAt), title: rest.slice(titleAt, inAt), location: rest.slice(inAt + " in ".length) };
 }
 
 function readPageMeta(doc: Document): PageMeta {

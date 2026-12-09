@@ -9,7 +9,9 @@ function listOf(parts: string[]): string {
 function contents(data: AppData, own: boolean): string {
   const name = data.profile?.contact.fullName.trim();
   const profile = data.profile ? (own ? "your profile" : name ? `the profile of ${name}` : "a profile") : "no profile";
-  const parts = [profile, pluralize(data.applications.length, "application")];
+  // "This replaces no profile and 2 applications" reads wrong: only name what this browser has.
+  const parts = own && !data.profile ? [] : [profile];
+  parts.push(pluralize(data.applications.length, "application"));
   if (data.customDesigns.length) parts.push(pluralize(data.customDesigns.length, "custom design"));
   return listOf(parts);
 }
