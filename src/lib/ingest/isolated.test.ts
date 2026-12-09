@@ -1,6 +1,15 @@
 import { Worker } from "node:worker_threads";
-import { describe, expect, it } from "vitest";
-import { createWorkerGate, parserFailureError, runInWorker, WorkerFailure, type SpawnWorker, type WorkerGate, type WorkerLimits } from "./isolated";
+import { describe, expect, it, vi } from "vitest";
+import {
+  createWorkerGate,
+  parserFailureError,
+  QUEUE_WAIT_MS,
+  runInWorker,
+  WorkerFailure,
+  type SpawnWorker,
+  type WorkerGate,
+  type WorkerLimits,
+} from "./isolated";
 
 /** A worker from inline CommonJS source; `body` runs on the first message `task`. */
 function inline(body: string): SpawnWorker {
@@ -108,6 +117,130 @@ describe("runInWorker", () => {
     await settled(gate);
     expect(gate.running).toBe(0);
     expect(gate.waiting).toBe(0);
+  });
+});
+
+describe("the queue-wait limit", () => {
+  it("turns away a caller that waits longer than the limit, and gives it no slot later", async () => {
+    vi.useFakeTimers();
+    try {
+      const gate = createWorkerGate(1, 2, 1000);
+      const release = await gate.acquire();
+      const waiting = gate.acquire().then(
+        () => "granted",
+        (e: unknown) => e,
+      );
+      expect(gate.waiting).toBe(1);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(gate.waiting).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      const err = await waiting;
+      expect(err).toBeInstanceOf(WorkerFailure);
+      expect((err as WorkerFailure).reason).toBe("busy");
+      expect(gate.waiting).toBe(0);
+      release();
+      expect(gate.running).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not turn away a caller that got its slot in time", async () => {
+    vi.useFakeTimers();
+    try {
+      const gate = createWorkerGate(1, 2, 1000);
+      const release = await gate.acquire();
+      const waiting = gate.acquire();
+      await vi.advanceTimersByTimeAsync(500);
+      release();
+      const releaseSecond = await waiting;
+      expect(gate.running).toBe(1);
+      // Its timer is gone: well past the limit, it still holds the slot.
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(gate.running).toBe(1);
+      releaseSecond();
+      expect(gate.running).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops waiting when the request is aborted, and clears its timer", async () => {
+    vi.useFakeTimers();
+    try {
+      const gate = createWorkerGate(1, 1, 1000);
+      const release = await gate.acquire();
+      const controller = new AbortController();
+      const waiting = gate.acquire(controller.signal).catch((e: unknown) => e);
+      controller.abort();
+      expect(((await waiting) as WorkerFailure).reason).toBe("aborted");
+      expect(gate.waiting).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+      release();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("answers busy for a queued worker task while the running one finishes normally", async () => {
+    const gate = createWorkerGate(1, 1, 200);
+    const slow = inline("setTimeout(() => parentPort.postMessage(task.n), 1200);");
+    const started = Date.now();
+    const first = runInWorker(slow, { n: 1 }, LIMITS, { gate });
+    const second = await failure(runInWorker(slow, { n: 2 }, LIMITS, { gate }));
+    expect(second.reason).toBe("busy");
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(await first).toBe(1);
+  });
+
+  it("is short enough for the job fetcher: 20 s fetch, the wait and a 15 s parse fit in its 60 s", async () => {
+    const { maxDuration } = await import("@/app/api/job/fetch/route");
+    expect(QUEUE_WAIT_MS).toBeGreaterThanOrEqual(10_000);
+    expect(20_000 + QUEUE_WAIT_MS + 15_000).toBeLessThanOrEqual(maxDuration * 1000 - 5_000);
+  });
+
+  it("does not push a CV upload past its time limit: the model's time is planned from when the request arrived", async () => {
+    // The file waits for a slot and parses for 40 s in all; the model must get only what is left.
+    const start = Date.now();
+    let now = start;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    let deadline: number | undefined;
+    vi.resetModules();
+    vi.doMock("@/lib/ingest/isolated", () => ({
+      extractTextInWorker: async () => {
+        now += 40_000;
+        return { text: "Maya Okafor, Senior Data Analyst. ".repeat(20), kind: "docx", warnings: [] };
+      },
+    }));
+    vi.doMock("@/lib/ai/pipeline", () => ({
+      parseProfile: async (ctx: { deadline?: number }) => {
+        deadline = ctx.deadline;
+        return { ok: true };
+      },
+    }));
+    try {
+      const { POST, maxDuration } = await import("@/app/api/profile/parse/route");
+      const form = new FormData();
+      form.append("file", new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "cv.docx"));
+      const res = await POST(
+        new Request("http://localhost:3000/api/profile/parse", {
+          method: "POST",
+          body: form,
+          headers: { host: "localhost:3000", "x-anthropic-key": "sk-ant-fake-0000000000000000000000000000000000" },
+        }),
+      );
+      expect(await res.text()).toContain('"type":"result"');
+      expect(deadline).toBeDefined();
+      // ndjsonStream keeps 20 s of a 300 s route for the host and the reply.
+      expect(deadline! - start).toBeLessThanOrEqual(maxDuration * 1000 - 20_000);
+      expect(deadline! - start).toBeGreaterThan(maxDuration * 1000 - 40_000);
+    } finally {
+      vi.doUnmock("@/lib/ingest/isolated");
+      vi.doUnmock("@/lib/ai/pipeline");
+      vi.resetModules();
+      clock.mockRestore();
+    }
   });
 });
 

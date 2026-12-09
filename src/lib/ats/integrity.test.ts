@@ -506,3 +506,145 @@ describe("a realistic profile, checked in both directions", () => {
     ]);
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* Follow-up 1: every changed fact has its own location                 */
+/* ------------------------------------------------------------------ */
+
+describe("changed facts: one location per field", () => {
+  function fullProfile(): MasterProfile {
+    const p = makeProfile();
+    p.education = [{ id: "edu_1", degree: "BA", field: "Design", institution: "UT Austin", location: "", startDate: "2014", endDate: "2018", details: ["Thesis on wayfinding"] }];
+    p.certifications = [{ id: "cert_1", name: "Google UX Design", issuer: "Coursera", date: "2021", credentialId: "", url: "" }];
+    p.projects = [{ id: "pr_1", name: "Atlas", role: "", url: "", startDate: "", endDate: "", description: "", bullets: [], technologies: [] }];
+    p.languages = [
+      { id: "lang_1", language: "German", proficiency: "Native" },
+      { id: "lang_2", language: "French", proficiency: "Fluent" },
+    ];
+    return p;
+  }
+  const factFlags = (r: ResumeDoc, p: MasterProfile) => checkIntegrity(r, p, { currentYear: YEAR }).filter((f) => f.type === "changed_fact");
+  const where = (flags: IntegrityFlag[]) => flags.map((f) => [f.location, f.text]);
+
+  it("gives a blanked phone and a blanked email two flags with their own location and id", () => {
+    const p = fullProfile();
+    const flags = factFlags(cvWith(p, (r) => { r.contact.phone = ""; r.contact.email = ""; }), p);
+    expect(where(flags)).toEqual([["Contact › Email", "(empty)"], ["Contact › Phone", "(empty)"]]);
+    expect(new Set(flags.map((f) => f.id)).size).toBe(2);
+  });
+
+  it("names the field of every contact, role, degree, certification, project and language fact", () => {
+    const p = fullProfile();
+    const r = cvWith(p, (r) => {
+      r.contact.fullName = "";
+      r.experience[0] = { ...r.experience[0], title: "", company: "", startDate: "", endDate: "" };
+      r.education[0] = { ...r.education[0], degree: "", field: "", institution: "", startDate: "", endDate: "" };
+      r.certifications[0] = { ...r.certifications[0], name: "", issuer: "", date: "" };
+      r.projects[0] = { ...r.projects[0], name: "" };
+      r.languages = r.languages.map((l) => ({ ...l, proficiency: "" }));
+    });
+    const flags = factFlags(r, p);
+    expect(where(flags)).toEqual([
+      ["Contact › Name", "(empty)"],
+      ["Work Experience › role › Job title", "(empty)"],
+      ["Work Experience › role › Employer", "(empty)"],
+      ["Work Experience › role › Start date", "(empty)"],
+      ["Work Experience › role › End date", "(empty)"],
+      ["Education › entry › Degree", "(empty)"],
+      ["Education › entry › Field of study", "(empty)"],
+      ["Education › entry › Institution", "(empty)"],
+      ["Education › entry › Start date", "(empty)"],
+      ["Education › entry › End date", "(empty)"],
+      ["Certifications › entry › Name", "(empty)"],
+      ["Certifications › entry › Issuer", "(empty)"],
+      ["Certifications › entry › Date", "(empty)"],
+      ["Projects › project › Name", "(empty)"],
+      ["Languages › German › Level", "(empty)"],
+      ["Languages › French › Level", "(empty)"],
+    ]);
+    expect(new Set(flags.map((f) => f.id)).size).toBe(flags.length);
+    // The reason still names the field and the profile's value.
+    expect(flags.find((f) => f.location === "Certifications › entry › Name")?.reason).toBe("Certification name differs from your profile (“Google UX Design”).");
+    expect(flags.find((f) => f.location === "Languages › German › Level")?.reason).toBe("German level differs from your profile (“Native”).");
+  });
+
+  it("names an entry by its employer, institution or name while it has one", () => {
+    const p = fullProfile();
+    const r = cvWith(p, (r) => {
+      r.experience[0].startDate = "Mar 2018";
+      r.experience[0].endDate = "2018";
+      r.education[0].degree = "MA";
+      r.certifications[0].date = "2020";
+    });
+    expect(where(factFlags(r, p))).toEqual([
+      ["Work Experience › Acme Corp › Start date", "Mar 2018"],
+      ["Work Experience › Acme Corp › End date", "2018"],
+      ["Education › UT Austin › Degree", "MA"],
+      ["Certifications › Google UX Design › Date", "2020"],
+    ]);
+  });
+
+  it("tells apart two roles at one employer and two degrees from one university", () => {
+    const p = fullProfile();
+    p.experience.push({ id: "exp_2", title: "Junior Designer", company: "Acme Corp", location: "", description: "", startDate: "2016", endDate: "Feb 2019", bullets: ["Designed 40 onboarding screens"] });
+    p.education.push({ id: "edu_2", degree: "MA", field: "Design", institution: "UT Austin", location: "", startDate: "2018", endDate: "2019", details: ["Thesis on maps"] });
+    const r = cvWith(p, (r) => {
+      for (const x of r.experience) x.endDate = "";
+      for (const x of r.education) x.endDate = "";
+      r.experience[0].bullets = ["Cut onboarding time by 40%"];
+      r.experience[1].bullets = ["Cut onboarding time by 40%"];
+    });
+    const flags = checkIntegrity(r, p, { currentYear: YEAR });
+    expect(where(flags.filter((f) => f.type === "changed_fact"))).toEqual([
+      ["Work Experience › Acme Corp (Product Designer) › End date", "(empty)"],
+      ["Work Experience › Acme Corp (Junior Designer) › End date", "(empty)"],
+      ["Education › UT Austin (BA) › End date", "(empty)"],
+      ["Education › UT Austin (MA) › End date", "(empty)"],
+    ]);
+    // The same invented figure in a bullet of each role is two flags, not one.
+    expect(where(flags.filter((f) => f.type === "unverified_metric"))).toEqual([
+      ["Work Experience › Acme Corp (Product Designer) › bullet 1", "40%"],
+      ["Work Experience › Acme Corp (Junior Designer) › bullet 1", "40%"],
+    ]);
+    expect(new Set(flags.map((f) => f.id)).size).toBe(flags.length);
+  });
+
+  it("numbers entries that nothing else tells apart", () => {
+    const p = fullProfile();
+    p.experience.push({ ...p.experience[0], id: "exp_2", startDate: "2015", endDate: "2017" });
+    const r = cvWith(p, (r) => {
+      for (const x of r.experience) x.endDate = "";
+    });
+    expect(where(factFlags(r, p))).toEqual([
+      ["Work Experience › Acme Corp (Product Designer) › End date", "(empty)"],
+      ["Work Experience › Acme Corp (Product Designer) (2) › End date", "(empty)"],
+    ]);
+  });
+
+  it("keeps the unchanged CV free of fact flags and other locations as they were", () => {
+    const p = fullProfile();
+    expect(factFlags(profileToResume(p), p)).toEqual([]);
+    const r = cvWith(p, (r) => {
+      r.experience[0].bullets = ["Cut onboarding time by 40%"];
+      r.education[0].details = ["Graduated top 5%"];
+    });
+    expect(where(checkIntegrity(r, p, { currentYear: YEAR }))).toEqual([
+      ["Work Experience › Acme Corp › bullet 1", "40%"],
+      ["Education › UT Austin › detail 1", "5%"],
+    ]);
+  });
+
+  it("never numbers an entry into a name another entry already has", () => {
+    const p = fullProfile();
+    const project = (id: string, name: string) => ({ ...p.projects[0], id, name });
+    p.projects = [project("pr_1", "Atlas"), project("pr_2", "Atlas"), project("pr_3", "Atlas (2)")];
+    // The same invented figure in each project: three places, so three flags.
+    const r = cvWith(p, (r) => { for (const x of r.projects) x.bullets = ["Shipped it to 40 teams"]; });
+    const flags = checkIntegrity(r, p, { currentYear: YEAR }).filter((f) => f.type === "unverified_metric");
+    expect(where(flags)).toEqual([
+      ["Projects › Atlas › bullet 1", "40"],
+      ["Projects › Atlas (3) › bullet 1", "40"],
+      ["Projects › Atlas (2) › bullet 1", "40"],
+    ]);
+  });
+});

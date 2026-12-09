@@ -11,7 +11,7 @@ vi.mock("@/lib/api-client", () => ({
   isAbort: (err: unknown) => err instanceof Error && err.name === "AbortError",
 }));
 
-const { applyRegenerated, generateDocuments } = await import("./generate");
+const { applyRegenerated, generateDocuments, withOptions } = await import("./generate");
 
 const profile = { ...emptyProfile(), contact: { ...emptyProfile().contact, fullName: "Sam Rivera" } };
 const resume = profileToResume(profile);
@@ -94,10 +94,31 @@ describe("applyRegenerated", () => {
     expect(kept).toEqual([]);
   });
 
-  it("changes nothing when every regenerated document was edited", () => {
+  it("applies no draft when every regenerated document was edited, but keeps the chosen options", () => {
     const edited = { ...app, coverLetter: { ...letter, paragraphs: ["Mine."] } };
-    const res = applyRegenerated(edited, { coverLetter: newLetter, integrity: [letterFlag], notes: [] }, start, options);
-    expect(res).toEqual({ app: edited, kept: ["letter"] });
+    const res = applyRegenerated(edited, { coverLetter: newLetter, integrity: [letterFlag], notes: ["n"] }, start, options);
+    expect(res).toEqual({ app: { ...edited, options }, kept: ["letter"] });
+    expect(res.app.coverLetter).toBe(edited.coverLetter);
+    expect(res.app.integrity).toBe(edited.integrity);
+    expect(res.app.notes).toBe("old");
+  });
+
+  it("returns the application itself when nothing was applied and the options are the same", () => {
+    const edited = { ...app, coverLetter: { ...letter, paragraphs: ["Mine."] } };
+    const res = applyRegenerated(edited, { coverLetter: newLetter, integrity: [letterFlag], notes: [] }, start, structuredClone(edited.options));
     expect(res.app).toBe(edited);
+  });
+});
+
+describe("withOptions", () => {
+  const app = applicationSchema.parse({ id: "app_1", createdAt: "t", updatedAt: "t", job: {}, analysis: {}, resume });
+
+  it("saves the options of a run that produced nothing (it failed), and nothing else", () => {
+    const options = generationOptionsSchema.parse({ tone: "warm", coverLength: "short" });
+    expect(withOptions(app, options)).toEqual({ ...app, options });
+  });
+
+  it("leaves the application as it is when the options did not change", () => {
+    expect(withOptions(app, structuredClone(app.options))).toBe(app);
   });
 });

@@ -28,9 +28,12 @@ export function describeRestore(backup: { data: AppData; report: RepairReport; e
   const date = backup.exportedAt ? formatDate(backup.exportedAt) : "";
   const source = `the backup${date ? ` from ${date}` : ""}: ${contents(backup.data, false)}.`;
   const empty = !current.profile && !current.applications.length && !current.customDesigns.length;
+  // importData replaces every setting except the credentials, which backups never contain.
+  const settings = "Your settings are replaced with the backup’s: model, paper size, default design and drafting defaults.";
+  const kept = "Your API key and access code are kept.";
   const description = empty
-    ? `This restores ${source} Your API key and access code are kept.`
-    : `This replaces ${contents(current, true)} in this browser with ${source} Anything added or changed since the backup was made will be lost. Your API key and access code are kept.`;
+    ? `This restores ${source} ${settings} ${kept}`
+    : `This replaces ${contents(current, true)} in this browser with ${source} ${settings} Anything added or changed since the backup was made will be lost. ${kept}`;
   const problems: string[] = [];
   const { report } = backup;
   if (report.profileReset) problems.push("The profile in the file couldn’t be read, so there will be no profile.");

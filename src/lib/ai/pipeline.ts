@@ -31,6 +31,7 @@ import {
   tokenize,
   usableKeywords,
 } from "@/lib/ats";
+import { resumeLocations } from "@/lib/ats/locations";
 import { contrastRatio, readableOn } from "@/lib/design/color";
 import { normalizeDesignSpec } from "@/lib/design/spec";
 import { analysisText } from "@/lib/job-text";
@@ -496,31 +497,32 @@ export function applyTailoring(req: TailorRequest, out: TailorOut): { resume: Re
   return { resume, notes: [...cleanList(out.notes), ...notes] };
 }
 
-/** The draft as labelled lines, using the same location names as integrity flags. */
+/** The draft as labelled lines, using the same location names as integrity flags (resumeLocations). */
 export function resumeForReview(resume: ResumeDoc): string {
+  const locs = resumeLocations(resume);
   const lines: string[] = [`Headline: ${resume.contact.headline}`, `Summary: ${resume.summary}`];
-  for (const x of resume.experience) {
-    const base = `Work Experience › ${x.company || x.title}`;
+  resume.experience.forEach((x, n) => {
+    const base = locs.experience[n];
     lines.push(`${base} (${x.title}, ${x.startDate} – ${x.endDate})`);
     if (x.description) lines.push(`${base} › description: ${x.description}`);
     x.bullets.forEach((b, i) => lines.push(`${base} › bullet ${i + 1}: ${b}`));
-  }
-  for (const p of resume.projects) {
-    const base = `Projects › ${p.name}`;
+  });
+  resume.projects.forEach((p, n) => {
+    const base = locs.projects[n];
     if (p.description) lines.push(`${base} › description: ${p.description}`);
     p.bullets.forEach((b, i) => lines.push(`${base} › bullet ${i + 1}: ${b}`));
     if (p.technologies.length) lines.push(`${base} › technologies: ${p.technologies.join(", ")}`);
-  }
-  for (const g of resume.skills) lines.push(`Skills › ${g.name || "Skills"}: ${g.skills.join(", ")}`);
-  for (const e of resume.education) e.details.forEach((d, i) => lines.push(`Education › ${e.institution || e.degree || "entry"} › detail ${i + 1}: ${d}`));
-  for (const s of resume.custom) {
-    if (resume.hiddenSections.includes(`custom:${s.id}`)) continue;
-    for (const item of s.items) {
-      const base = `${s.title || "Section"} › ${item.heading || "item"}`;
+  });
+  resume.skills.forEach((g, n) => lines.push(`${locs.skills[n]}: ${g.skills.join(", ")}`));
+  resume.education.forEach((e, n) => e.details.forEach((d, i) => lines.push(`${locs.education[n]} › detail ${i + 1}: ${d}`)));
+  resume.custom.forEach((s, n) => {
+    if (resume.hiddenSections.includes(`custom:${s.id}`)) return;
+    s.items.forEach((item, m) => {
+      const base = locs.custom[n][m];
       if (item.subheading || item.date) lines.push(`${base} (${[item.subheading, item.date].filter(Boolean).join(", ")})`);
       item.bullets.forEach((b, i) => lines.push(`${base} › bullet ${i + 1}: ${b}`));
-    }
-  }
+    });
+  });
   return lines.join("\n");
 }
 

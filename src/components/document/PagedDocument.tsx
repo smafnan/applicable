@@ -1,7 +1,7 @@
 "use client";
 
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal, flushSync } from "react-dom";
 import type { DesignSpec } from "@/lib/design/spec";
 import { PAGE_MM, PX_PER_MM } from "@/lib/design/vars";
 import { computePagination, samePagination, type Pagination } from "./paginate";
@@ -129,13 +129,14 @@ export interface PrintJob {
 }
 
 /**
- * Opens the browser's print dialog for the mounted print sheet. Returns the
- * clean-up, which also runs by itself when printing ends: on `afterprint`;
- * on the page getting focus, a tap or a key press back (some mobile browsers
- * return from print() at once and never fire afterprint); or after two
- * minutes at the latest.
+ * Sets the page up for printing `job` (paper size, suggested file name) and
+ * undoes it when printing ends: on `afterprint`; on the page getting focus, a
+ * tap or a key press back (some mobile browsers return from print() at once
+ * and never fire afterprint); or after `timeout` ms at the latest, if given.
+ * Then `onEnd` runs. Returns `stop`, which undoes the set-up straight away
+ * without calling `onEnd` (the print copy is going away anyway).
  */
-function openPrintDialog(job: PrintJob, onDone: () => void): () => void {
+function startPrint(job: PrintJob, onEnd: () => void, timeout?: number): () => void {
   const mm = PAGE_MM[job.design.page.size];
   const style = document.createElement("style");
   style.setAttribute("data-cv-print", "");
@@ -145,26 +146,40 @@ function openPrintDialog(job: PrintJob, onDone: () => void): () => void {
   document.title = job.title;
   const BACK = ["focus", "pointerdown", "keydown"] as const;
   const timers: ReturnType<typeof setTimeout>[] = [];
-  let cleaned = false;
-  const cleanup = () => {
-    if (cleaned) return;
-    cleaned = true;
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return false;
+    stopped = true;
     timers.forEach(clearTimeout);
-    window.removeEventListener("afterprint", cleanup);
-    for (const type of BACK) window.removeEventListener(type, cleanup, true);
+    window.removeEventListener("afterprint", end);
+    for (const type of BACK) window.removeEventListener(type, end, true);
     document.title = previousTitle;
     style.remove();
-    onDone();
+    return true;
   };
-  window.addEventListener("afterprint", cleanup);
+  function end() {
+    if (stop()) onEnd();
+  }
+  window.addEventListener("afterprint", end);
   // Not straight away: the dialog may still be opening.
-  timers.push(setTimeout(() => BACK.forEach((type) => window.addEventListener(type, cleanup, true)), 1000));
-  timers.push(setTimeout(cleanup, 120_000));
-  window.print();
-  return cleanup;
+  timers.push(setTimeout(() => BACK.forEach((type) => window.addEventListener(type, end, true)), 1000));
+  if (timeout !== undefined) timers.push(setTimeout(end, timeout));
+  return () => void stop();
 }
 
-type KeyedJob = PrintJob & { key: number };
+/** Opens the browser's print dialog for the mounted print sheet. Returns `stop`, as `startPrint`. */
+function openPrintDialog(job: PrintJob, onDone: () => void): () => void {
+  const stop = startPrint(job, onDone, 120_000);
+  window.print();
+  return stop;
+}
+
+/**
+ * How a print started. "dialog": through `print()`, which opens the dialog
+ * once the copy is laid out. "browser": the browser is printing already (its
+ * menu, or a shortcut nobody caught); the copy was mounted in `beforeprint`.
+ */
+type KeyedJob = PrintJob & { key: number; started: "dialog" | "browser" };
 
 /** Memoised: re-rendering the app around it must not re-measure it mid-print. */
 const PrintSheet = memo(function PrintSheet({ job, onDone }: { job: KeyedJob; onDone: (key: number) => void }) {
@@ -174,7 +189,7 @@ const PrintSheet = memo(function PrintSheet({ job, onDone }: { job: KeyedJob; on
 
   // Print once the page breaks have stopped changing (fonts loaded, layout stable).
   useEffect(() => {
-    if (started.current) return;
+    if (job.started !== "dialog" || started.current) return;
     let live = true;
     const timer = setTimeout(() => {
       const ready = document.fonts ? document.fonts.ready : Promise.resolve();
@@ -197,6 +212,10 @@ const PrintSheet = memo(function PrintSheet({ job, onDone }: { job: KeyedJob; on
   // Replaced by a newer print, or the page using it went away.
   useEffect(() => () => close.current?.(), []);
 
+  // The browser is printing already: set the page up before beforeprint returns.
+  // No time limit: the browser fires afterprint, and the next beforeprint replaces this copy anyway.
+  useLayoutEffect(() => (job.started === "browser" ? startPrint(job, () => onDone(job.key)) : undefined), [job, onDone]);
+
   return (
     <>
       {measure}
@@ -207,23 +226,69 @@ const PrintSheet = memo(function PrintSheet({ job, onDone }: { job: KeyedJob; on
   );
 });
 
+export interface PrintDocumentOptions {
+  /**
+   * The document shown on the page. When the browser prints by itself (its
+   * Print menu, or a print shortcut the page did not catch), this document is
+   * printed in place of the page. Return null to let the page print as it is.
+   */
+  current?: () => PrintJob | null;
+}
+
 /**
  * Printing through the browser gives a real-text, selectable PDF.
  * `print(job)` mounts the document at the top of <body>, hides the app for
  * the print medium and opens the print dialog. Render `portal` once. The
- * document is unmounted again when printing ends, so a later Ctrl+P never
- * prints an old copy.
+ * document is unmounted again when printing ends, so a later print never
+ * finds an old copy. With `current`, a print the browser starts itself
+ * prints that document the same way.
  */
-export function usePrintDocument(): { print: (job: PrintJob) => void; portal: ReactNode; printing: boolean } {
+export function usePrintDocument(options?: PrintDocumentOptions): { print: (job: PrintJob) => void; portal: ReactNode; printing: boolean } {
   const [job, setJob] = useState<KeyedJob | null>(null);
   const counter = useRef(0);
-
-  const print = useCallback((next: PrintJob) => {
-    counter.current += 1;
-    setJob({ ...next, key: counter.current });
+  /** The job last asked for, read by the beforeprint listener before React has rendered it. */
+  const latest = useRef<KeyedJob | null>(null);
+  const show = useCallback((next: KeyedJob | null) => {
+    latest.current = next;
+    setJob(next);
   }, []);
+
+  const print = useCallback(
+    (next: PrintJob) => {
+      counter.current += 1;
+      show({ ...next, key: counter.current, started: "dialog" });
+    },
+    [show],
+  );
   // Only ends the print it belongs to, never a newer one.
-  const finish = useCallback((key: number) => setJob((current) => (current?.key === key ? null : current)), []);
+  const finish = useCallback(
+    (key: number) => {
+      if (latest.current?.key === key) show(null);
+    },
+    [show],
+  );
+
+  const hasCurrent = !!options?.current;
+  const current = useEffectEvent(() => options?.current?.() ?? null);
+  const onBeforePrint = useEffectEvent(() => {
+    // From our own print(): its copy is mounted and laid out already.
+    if (latest.current?.started === "dialog") return;
+    const next = current();
+    if (!next) return;
+    counter.current += 1;
+    // Synchronously, page breaks included: the browser lays the page out for print as soon as this returns.
+    flushSync(() => show({ ...next, key: counter.current, started: "browser" }));
+  });
+  useEffect(() => {
+    if (!hasCurrent) return;
+    const listener = () => onBeforePrint();
+    window.addEventListener("beforeprint", listener);
+    return () => window.removeEventListener("beforeprint", listener);
+  }, [hasCurrent]);
+  // The page went away, or was left and kept hidden (Next keeps visited pages
+  // mounted but hidden): drop any copy still up. Hidden, it would blank every
+  // later print of the page shown, and back here it would be printed stale.
+  useEffect(() => () => show(null), [show]);
 
   const portal = job
     ? createPortal(
