@@ -38,8 +38,15 @@ const STREAM_HEADERS = {
  * messages while it works, then one result or one error. A heartbeat keeps
  * proxies from closing a quiet connection.
  */
-export function ndjsonStream<T>(req: Request, run: (ctx: Pick<StepContext, "signal" | "progress">) => Promise<T>): Response {
+export function ndjsonStream<T>(
+  req: Request,
+  run: (ctx: Pick<StepContext, "signal" | "progress" | "deadline">) => Promise<T>,
+  /** The route's maxDuration in seconds: the work is planned to finish well inside it. */
+  maxDurationSec = 300,
+): Response {
   const encoder = new TextEncoder();
+  // Leave room for the host's own overhead and for sending the result.
+  const deadline = Date.now() + maxDurationSec * 1000 - Math.min(20_000, maxDurationSec * 100);
   const abort = new AbortController();
   const onAbort = () => abort.abort();
   req.signal.addEventListener("abort", onAbort);
@@ -58,7 +65,7 @@ export function ndjsonStream<T>(req: Request, run: (ctx: Pick<StepContext, "sign
       };
       heartbeat = setInterval(() => send({ type: "progress", stage: "heartbeat", message: "" }), 10_000);
       try {
-        const data = await run({ signal: abort.signal, progress: (stage, message) => send({ type: "progress", stage, message }) });
+        const data = await run({ signal: abort.signal, deadline, progress: (stage, message) => send({ type: "progress", stage, message }) });
         send({ type: "result", data });
       } catch (err) {
         if (!abort.signal.aborted) {
@@ -88,7 +95,7 @@ export function ndjsonStream<T>(req: Request, run: (ctx: Pick<StepContext, "sign
 export const BAD_REQUEST: ApiErrorBody = { code: "bad_request", message: "The request was incomplete. Reload the page and try again." };
 
 /** A POST handler: access check, key, JSON body validation, then a streamed run. */
-export function streamRoute<I, O>(schema: z.ZodType<I>, run: (ctx: StepContext, input: I) => Promise<O>) {
+export function streamRoute<I, O>(schema: z.ZodType<I>, run: (ctx: StepContext, input: I) => Promise<O>, maxDurationSec = 300) {
   return async function POST(req: Request): Promise<Response> {
     const denied = checkAccess(req);
     if (denied) return jsonError(denied);
@@ -102,6 +109,6 @@ export function streamRoute<I, O>(schema: z.ZodType<I>, run: (ctx: StepContext, 
     }
     const parsed = schema.safeParse(body);
     if (!parsed.success) return jsonError(BAD_REQUEST);
-    return ndjsonStream(req, (s) => run({ llm, ...s }, parsed.data));
+    return ndjsonStream(req, (s) => run({ llm, ...s }, parsed.data), maxDurationSec);
   };
 }

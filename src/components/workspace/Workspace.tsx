@@ -10,7 +10,7 @@ import { CoverLetterDocument } from "@/components/document/CoverLetterDocument";
 import { PagedDocument, usePrintDocument } from "@/components/document/PagedDocument";
 import { ResumeDocument } from "@/components/document/ResumeDocument";
 import { ContentEditor, type SectionLayout } from "@/components/editor/ContentEditor";
-import { RewriteProvider, type RewriteCtx } from "@/components/editor/rewrite";
+import { RewriteProvider, rewriteFacts, type RewriteCtx } from "@/components/editor/rewrite";
 import {
   Button,
   Callout,
@@ -50,7 +50,7 @@ import {
 } from "@/components/ui";
 import { ApiError } from "@/lib/api-types";
 import { isAbort } from "@/lib/api-client";
-import { checkCoverLetterIntegrity, checkIntegrity, coverLetterToPlainText, profileToPlainText, resumeToPlainText, scoreResume, usableKeywords } from "@/lib/ats";
+import { checkCoverLetterIntegrity, checkIntegrity, coverLetterToPlainText, resumeToPlainText, scoreResume, usableKeywords } from "@/lib/ats";
 import { PRESET_DESIGNS, isPresetId, resolveDesign } from "@/lib/design/presets";
 import type { DesignSpec } from "@/lib/design/spec";
 import { buildCoverLetterDocx, buildResumeDocx } from "@/lib/export/docx";
@@ -180,7 +180,7 @@ function WorkspaceInner({ app }: { app: Application }) {
       jobTitle: app.analysis.title,
       keywords: usable.map((k) => k.term),
       suggestKeywords: usable.filter((k) => !inCv.has(k.id)).sort((a, b) => b.weight - a.weight).map((k) => k.term),
-      facts: profile ? profileToPlainText(profile) : resumeToPlainText(resume),
+      facts: rewriteFacts(profile, resume),
       language: app.analysis.language,
     };
     // `resume` is only the fallback fact source when there is no profile.
@@ -279,7 +279,11 @@ function WorkspaceInner({ app }: { app: Application }) {
         integrity: mergeIntegrity(a.integrity, result.integrity, { resume: !!result.resume, letter: !!result.coverLetter }),
         notes: result.notes.length ? result.notes.join("\n") : a.notes,
       }));
-      toast.success(parts.resume && parts.letter ? "CV and cover letter rewritten" : parts.resume ? "CV rewritten" : "Cover letter ready");
+      if (result.letterError) {
+        toast.error("The cover letter could not be written", { description: `${result.letterError.message} The new CV is saved; the previous letter was kept.`, duration: 12_000 });
+      } else {
+        toast.success(parts.resume && parts.letter ? "CV and cover letter rewritten" : parts.resume ? "CV rewritten" : "Cover letter ready");
+      }
       if (!parts.resume && parts.letter) setDoc("letter");
     } catch (err) {
       if (!isAbort(err)) toast.error("Drafting didn’t finish", { description: err instanceof ApiError ? err.message : "Something went wrong. Please try again." });

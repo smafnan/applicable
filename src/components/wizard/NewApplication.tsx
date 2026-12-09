@@ -7,7 +7,7 @@ import { ArrowRight, Building2, Check, Link2, MapPin, Plus, Sparkles, TextCursor
 import { DesignGallery } from "@/components/design/DesignGallery";
 import { ResumeDocument } from "@/components/document/ResumeDocument";
 import { PageContainer } from "@/components/shell/AppShell";
-import { Button, Callout, Card, PageHeader, Progress, ScoreRing, Skeleton, Stepper, Textarea, Tooltip, type StepItem } from "@/components/ui";
+import { Button, Callout, Card, PageHeader, Progress, ScoreRing, Skeleton, Stepper, Textarea, Tooltip, toast, type StepItem } from "@/components/ui";
 import { OptionsForm } from "@/components/workspace/options";
 import { ApiError } from "@/lib/api-types";
 import { api, isAbort } from "@/lib/api-client";
@@ -232,6 +232,12 @@ function Wizard() {
         /* ignore */
       }
       router.replace(`/applications/${app.id}`);
+      if (result.letterError) {
+        toast.error("The cover letter could not be written", {
+          description: `${result.letterError.message} Your CV is saved: open the Cover letter tab to try the letter again.`,
+          duration: 12_000,
+        });
+      }
     } catch (err) {
       if (!isAbort(err)) setProblem(describe(err, "Drafting didn’t finish"));
       setPhase("review");

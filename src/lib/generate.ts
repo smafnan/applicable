@@ -3,7 +3,8 @@
  * cover letter against the tailored CV. Shared by the new-application wizard
  * and the workspace's "Regenerate".
  */
-import { api } from "@/lib/api-client";
+import { api, isAbort } from "@/lib/api-client";
+import { ApiError, type ApiErrorBody } from "@/lib/api-types";
 import type { DesignSpec } from "@/lib/design/spec";
 import type { CoverLetter, GenerationOptions, IntegrityFlag, JobAnalysis, KeywordMatch, MasterProfile, ResumeDoc } from "@/lib/types";
 
@@ -28,6 +29,11 @@ export interface GenerateResult {
   /** Flags for the documents that were (re)written. */
   integrity: IntegrityFlag[];
   notes: string[];
+  /**
+   * Set when the CV was written but the cover letter failed. The CV is kept;
+   * the letter can be tried again on its own.
+   */
+  letterError?: ApiErrorBody;
 }
 
 export const isLetterFlag = (flag: IntegrityFlag) => flag.location.toLowerCase().startsWith("cover letter");
@@ -50,12 +56,20 @@ export async function generateDocuments(args: GenerateArgs): Promise<GenerateRes
   }
 
   if (parts.letter && resume) {
-    const letter = await api.coverLetter(
-      { profile, analysis, matches, resume, options },
-      { signal, onProgress: (stage, message) => onProgress?.("letter", stage, message) },
-    );
-    result.coverLetter = letter.coverLetter;
-    result.integrity.push(...letter.integrity);
+    try {
+      const letter = await api.coverLetter(
+        { profile, analysis, matches, resume, options },
+        { signal, onProgress: (stage, message) => onProgress?.("letter", stage, message) },
+      );
+      result.coverLetter = letter.coverLetter;
+      result.integrity.push(...letter.integrity);
+      result.notes = [...result.notes, ...(letter.notes ?? [])];
+    } catch (err) {
+      // Without a new CV there is nothing to keep; a cancelled run is not a failure.
+      if (!result.resume || signal?.aborted || isAbort(err)) throw err;
+      result.letterError =
+        err instanceof ApiError ? { code: err.code, message: err.message } : { code: "internal", message: "Something went wrong. Please try again." };
+    }
   }
   return result;
 }

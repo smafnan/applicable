@@ -163,7 +163,8 @@ describe("tailorResume", () => {
     };
     const { llm, calls } = fakeLlm({ "tailor-draft": bad, "tailor-audit": { issues: [] }, "tailor-revise": goodDraft });
     const res = await tailorResume({ llm, now: NOW }, req);
-    expect(calls.map((c) => c.step)).toEqual(["tailor-draft", "tailor-audit", "tailor-revise"]);
+    // The corrected version is fact-checked again.
+    expect(calls.map((c) => c.step)).toEqual(["tailor-draft", "tailor-audit", "tailor-revise", "tailor-audit"]);
     expect(calls[2].text).toContain("45%");
     expect(res.integrity).toEqual([]);
     expect(res.resume.summary).not.toContain("Snowflake");
@@ -204,9 +205,9 @@ describe("writeCoverLetter", () => {
     const body = (n: number) => Array(n).fill("I built Tableau dashboards with SQL and Python for the sales team at Acme Corp").join(". ") + ".";
     const draft = { recipientName: "", recipientTitle: "", subject: "Application for Senior Data Analyst", greeting: "Dear Hiring Manager,", paragraphs: ["Short.", "I raised revenue by 99%."], closing: "Sincerely," };
     const fixed = { ...draft, paragraphs: [`As a Senior Data Analyst candidate for Northwind, ${body(6)}`, body(7), body(6)] };
-    const { llm, calls } = fakeLlm({ "cover-draft": draft, "cover-revise": fixed });
+    const { llm, calls } = fakeLlm({ "cover-draft": draft, "cover-audit": { issues: [] }, "cover-revise": fixed });
     const res = await writeCoverLetter({ llm, now: NOW }, { profile: p, analysis: a, matches, resume: { ...p, sectionOrder: [], hiddenSections: [], sectionTitles: {} }, options });
-    expect(calls.map((c) => c.step)).toEqual(["cover-draft", "cover-revise"]);
+    expect(calls.map((c) => c.step)).toEqual(["cover-draft", "cover-audit", "cover-revise", "cover-audit"]);
     expect(calls[1].text).toContain("99%");
     expect(res.coverLetter.paragraphs).toHaveLength(3);
     expect(res.coverLetter.signature).toBe("Sam Rivera");
@@ -241,5 +242,196 @@ describe("helpers", () => {
     expect(careerYears({ experience: [exp("2015", "2018"), exp("2017", "2020")] }, NOW)).toBe(6);
     expect(careerYears({ experience: [exp("", "")] }, NOW)).toBe(0);
     expect(cleanLine("  - **Led** the\n team ")).toBe("Led the team");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Regression tests for the review of the AI pipeline                  */
+/* ------------------------------------------------------------------ */
+
+/** Like fakeLlm, but every call moves a fake clock forward by the step's duration. */
+function slowLlm(script: Record<string, unknown | ((req: LlmRequest<unknown>) => unknown)>, durations: Record<string, number>) {
+  let now = 0;
+  const { llm, calls } = fakeLlm(script);
+  const timed: Llm = {
+    model: "fake",
+    async generate<T>(req: LlmRequest<T>): Promise<T> {
+      now += durations[req.step] ?? 1_000;
+      return llm.generate(req);
+    },
+  };
+  return { llm: timed, calls, clock: () => now };
+}
+
+describe("AI fact-check", () => {
+  const a = analysis();
+  const p = profile();
+  const matches = matchProfileKeywords(p, a.keywords);
+  const req = { profile: p, analysis: a, matches, options };
+  const issue = (location: string, text: string, severity: "high" | "medium" | "low" = "high", type = "unsupported_claim") => ({ location, text, type, severity, reason: "Not in the record.", fix: "Use the record." });
+
+  it("keeps an AI finding that merely contains the text of an unrelated rule-engine flag", async () => {
+    const draft: TailorOut = {
+      ...goodDraft,
+      experience: [
+        {
+          id: "exp_1",
+          description: "",
+          bullets: [
+            "Built 14 Tableau dashboards used by 200 sales staff, cutting reporting time by 30%.",
+            "Wrote SQL pipelines and ran A/B testing on 4 pricing pages with the product team.",
+            "Delivered quarterly demand forecasting in Python, used by 14 regional teams.",
+          ],
+        },
+      ],
+    };
+    const audit = { issues: [issue("Work Experience › Acme Corp › bullet 3", "used by 14 regional teams", "high", "unverified_metric")] };
+    const { llm } = fakeLlm({ "tailor-draft": draft, "tailor-audit": audit, "tailor-revise": draft });
+    const res = await tailorResume({ llm, now: NOW }, req);
+    expect(res.integrity.some((f) => f.source === "ai" && f.text === "used by 14 regional teams")).toBe(true);
+  });
+
+  it("re-checks a revision, so a reworded claim is still caught", async () => {
+    const claim = (verb: string): TailorOut => ({
+      ...goodDraft,
+      experience: [{ id: "exp_1", description: "", bullets: [`${verb} the analytics team, wrote SQL pipelines and ran A/B testing on pricing pages.`, ...goodDraft.experience[0].bullets.slice(0, 1), ...goodDraft.experience[0].bullets.slice(2)] }],
+    });
+    let audits = 0;
+    const { llm, calls } = fakeLlm({
+      "tailor-draft": claim("Led"),
+      "tailor-revise": claim("Headed"),
+      "tailor-audit": () => {
+        audits++;
+        return { issues: [issue("Work Experience › Acme Corp › bullet 1", audits === 1 ? "Led the analytics team" : "Headed the analytics team")] };
+      },
+    });
+    const res = await tailorResume({ llm, now: NOW }, req);
+    expect(calls.map((c) => c.step)).toEqual(["tailor-draft", "tailor-audit", "tailor-revise", "tailor-audit"]);
+    const ai = res.integrity.filter((f) => f.source === "ai");
+    expect(ai).toHaveLength(1);
+    expect(res.resume.experience[0].bullets.join(" ")).toContain(ai[0].text);
+  });
+
+  it("retries a failed audit once and says so when it still fails", async () => {
+    let tries = 0;
+    const { llm } = fakeLlm({
+      "tailor-draft": goodDraft,
+      "tailor-audit": () => {
+        tries++;
+        throw new Error("overloaded");
+      },
+    });
+    const res = await tailorResume({ llm, now: NOW }, req);
+    expect(tries).toBe(2);
+    expect(res.notes[0]).toMatch(/fact-check did not finish/);
+  });
+
+  it("succeeds when the retry of the audit works, without a note", async () => {
+    let tries = 0;
+    const { llm } = fakeLlm({
+      "tailor-draft": goodDraft,
+      "tailor-audit": () => {
+        tries++;
+        if (tries === 1) throw new Error("overloaded");
+        return { issues: [] };
+      },
+    });
+    const res = await tailorResume({ llm, now: NOW }, req);
+    expect(res.notes.join(" ")).not.toMatch(/fact-check did not finish/);
+  });
+
+  it("audits rewritten custom-section bullets", async () => {
+    const withAwards: MasterProfile = { ...p, custom: [{ id: "sec_1", title: "Awards", items: [{ id: "item_1", heading: "Analyst of the Year", subheading: "", date: "2023", bullets: ["Recognised for dashboard work."] }] }] };
+    const draft: TailorOut = { ...goodDraft, customSections: [{ id: "sec_1", include: true, items: [{ id: "item_1", include: true, bullets: ["Recognised company-wide for leading the enterprise analytics transformation."] }] }] };
+    const { llm, calls } = fakeLlm({
+      "tailor-draft": draft,
+      "tailor-audit": { issues: [issue("Awards › Analyst of the Year › bullet 1", "leading the enterprise analytics transformation")] },
+      "tailor-revise": draft,
+    });
+    const res = await tailorResume({ llm, now: NOW }, { ...req, profile: withAwards, matches: matchProfileKeywords(withAwards, a.keywords) });
+    expect(calls[1].text).toContain("Awards › Analyst of the Year › bullet 1: Recognised company-wide");
+    expect(res.integrity.some((f) => f.source === "ai" && f.location.startsWith("Awards"))).toBe(true);
+  });
+
+  it("fact-checks the cover letter and keeps unresolved findings as flags", async () => {
+    const body = (n: number) => Array(n).fill("I built Tableau dashboards with SQL and Python for the sales team at Acme Corp").join(". ") + ".";
+    const letter = {
+      recipientName: "", recipientTitle: "", subject: "Senior Data Analyst", greeting: "Dear Hiring Manager,", closing: "Sincerely,",
+      paragraphs: [`For the Senior Data Analyst role at Northwind: at Acme I led the analytics function. ${body(5)}`, body(7), body(6)],
+    };
+    const { llm, calls } = fakeLlm({
+      "cover-draft": letter,
+      "cover-audit": { issues: [issue("Cover letter › paragraph 1", "at Acme I led the analytics function")] },
+      "cover-revise": letter,
+    });
+    const res = await writeCoverLetter({ llm, now: NOW }, { profile: p, analysis: a, matches, resume: { ...p, sectionOrder: [], hiddenSections: [], sectionTitles: {} }, options });
+    expect(calls.map((c) => c.step)).toContain("cover-audit");
+    expect(calls.find((c) => c.step === "cover-revise")!.text).toContain("at Acme I led the analytics function");
+    expect(res.integrity.some((f) => f.source === "ai" && f.location === "Cover letter › paragraph 1")).toBe(true);
+    expect(calls.every((c) => !c.text.includes("sam@example.com") && !c.text.includes("555 010"))).toBe(true);
+  });
+});
+
+describe("time budget", () => {
+  const a = analysis();
+  const p = profile();
+  const matches = matchProfileKeywords(p, a.keywords);
+  const req = { profile: p, analysis: a, matches, options };
+  const bad: TailorOut = { ...goodDraft, summary: goodDraft.summary + " Grew revenue by 45%." };
+
+  it("skips the revision when it cannot finish before the deadline and returns the checked draft", async () => {
+    const { llm, calls, clock } = slowLlm({ "tailor-draft": bad, "tailor-audit": { issues: [] }, "tailor-revise": goodDraft }, { "tailor-draft": 150_000, "tailor-audit": 60_000 });
+    const res = await tailorResume({ llm, now: NOW, clock, deadline: 280_000 }, req);
+    expect(calls.map((c) => c.step)).toEqual(["tailor-draft", "tailor-audit"]);
+    expect(res.integrity.map((f) => f.text)).toContain("45%");
+    expect(clock()).toBeLessThan(280_000);
+  });
+
+  it("revises and re-checks when there is time", async () => {
+    const { llm, calls } = slowLlm({ "tailor-draft": bad, "tailor-audit": { issues: [] }, "tailor-revise": goodDraft }, { "tailor-draft": 40_000, "tailor-audit": 20_000, "tailor-revise": 40_000 });
+    const res = await tailorResume({ llm, now: NOW, clock: () => 0, deadline: 280_000 }, req);
+    expect(calls.map((c) => c.step)).toEqual(["tailor-draft", "tailor-audit", "tailor-revise", "tailor-audit"]);
+    expect(res.integrity).toEqual([]);
+  });
+
+  it("passes the remaining time to each call", async () => {
+    const seen: Array<number | undefined> = [];
+    const llm: Llm = {
+      model: "fake",
+      async generate<T>(r: LlmRequest<T>): Promise<T> {
+        seen.push(r.timeoutMs);
+        return r.schema.parse({ options: ["Built fourteen dashboards"] });
+      },
+    };
+    await rewriteText({ llm, clock: () => 1_000, deadline: 100_000 }, { text: "Built 14 dashboards.", kind: "bullet", instruction: "", jobTitle: "", keywords: [], factsContext: "" });
+    expect(seen[0]).toBe(94_000);
+    await expect(rewriteText({ llm, clock: () => 90_000, deadline: 100_000 }, { text: "x", kind: "bullet", instruction: "", jobTitle: "", keywords: [], factsContext: "" })).rejects.toMatchObject({ code: "timeout" });
+  });
+});
+
+describe("privacy", () => {
+  it("removes email and phone from the CV text before import and fills them in from the text", async () => {
+    const { llm, calls } = fakeLlm({
+      "parse-profile": {
+        contact: { fullName: "Sam Rivera", headline: "", email: "[email]", phone: "", location: "", links: [] }, summary: "",
+        experience: [{ title: "Data Analyst", company: "Acme Corp", location: "", startDate: "2019", endDate: "Present", description: "", bullets: ["Built 14 Tableau dashboards"] }],
+        education: [], skills: [], projects: [], certifications: [], languages: [], custom: [], warnings: [],
+      },
+    });
+    const cv = "Sam Rivera\nsam@example.com · +1 555 010 2030\nData Analyst, Acme Corp, 2019 – Present\n• Built 14 Tableau dashboards\nSkills: SQL, Tableau";
+    const res = await parseProfile({ llm, now: NOW }, { text: cv });
+    expect(calls[0].text).not.toContain("sam@example.com");
+    expect(calls[0].text).not.toContain("555 010 2030");
+    expect(calls[0].text).toContain("[email]");
+    expect(res.profile.contact.email).toBe("sam@example.com");
+    expect(res.profile.contact.phone).toBe("+1 555 010 2030");
+    expect(res.profile.rawText).toContain("sam@example.com"); // kept in the browser for evidence, never sent
+  });
+
+  it("strips contact details from rewrite facts", async () => {
+    const { llm, calls } = fakeLlm({ rewrite: { options: ["Built fourteen Tableau dashboards"] } });
+    await rewriteText({ llm }, { text: "Built 14 dashboards.", kind: "bullet", instruction: "", jobTitle: "", keywords: [], factsContext: "Sam Rivera sam@example.com +1 555 010 2030\nBuilt 14 Tableau dashboards" });
+    expect(calls[0].text).not.toContain("sam@example.com");
+    expect(calls[0].text).not.toContain("555 010 2030");
   });
 });
