@@ -62,7 +62,6 @@ const LATIN_MARKS_RE = /(?<=\p{Script=Latin})[\u0300-\u036f]+/gu;
 /** Lower-case for comparison and fold accents on Latin letters ("İ" -> "i", "ß" -> "ss"). */
 export function foldCase(s: string): string {
   const lower = s.toLowerCase();
-  // eslint-disable-next-line no-control-regex
   if (/^[\u0000-\u007f]*$/.test(lower)) return lower;
   return lower.normalize("NFD").replace(LATIN_MARKS_RE, "").normalize("NFC").replace(/ß/g, "ss");
 }
@@ -135,7 +134,7 @@ function undouble(s: string): string {
 export function stem(token: string): string {
   let t = token;
   if (/[^a-z]/.test(t)) return t;
-  if (SPELLING[t]) t = SPELLING[t];
+  if (Object.hasOwn(SPELLING, t)) t = SPELLING[t];
   t = t.replace(ISE_RE, "$1iz$2");
   t = pluralStem(t);
   if (NO_INFLECT.has(t)) return t;
@@ -214,4 +213,35 @@ export function phraseKey(s: string): string {
 
 export function countWords(s: string): number {
   return tokenizeDetailed(s).length;
+}
+
+/**
+ * Length of a phrase in words, where a run of a script written without
+ * spaces counts one word per two characters however it was segmented, so
+ * Chinese is measured the same with or without Intl.Segmenter.
+ */
+export function wordLength(s: string): number {
+  let words = 0;
+  let run = 0;
+  const toks = tokenizeDetailed(s);
+  toks.forEach((t, i) => {
+    if (!t.nospace) {
+      words++;
+      return;
+    }
+    run += t.raw.length;
+    const next = toks[i + 1];
+    if (!next || !next.nospace || next.start !== t.end) {
+      words += Math.ceil(run / 2);
+      run = 0;
+    }
+  });
+  return words;
+}
+
+/** Length in Latin-character equivalents: a character of a no-space script counts as two. */
+export function textWidth(s: string): number {
+  let width = 0;
+  for (const ch of s) width += isNoSpaceChar(ch) ? 2 : 1;
+  return width;
 }

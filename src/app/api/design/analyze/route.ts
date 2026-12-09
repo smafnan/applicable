@@ -1,11 +1,15 @@
 import { analyzeDesign } from "@/lib/ai/pipeline";
-import { MAX_FILE_BYTES, pdfLayoutHints } from "@/lib/ingest/files";
+import { pdfLayoutHintsInWorker } from "@/lib/ingest/isolated";
+import { MAX_FILE_BYTES } from "@/lib/ingest/limits";
 import { checkAccess, jsonError } from "@/lib/server/access";
 import { BAD_REQUEST, ndjsonStream, resolveLlm } from "@/lib/server/ai";
+import { MB, readFormBody, RequestError } from "@/lib/server/body";
 
 export const maxDuration = 300;
 
 type Media = "application/pdf" | "image/png" | "image/jpeg" | "image/webp";
+
+const FILE_TOO_LARGE = "That file is larger than 10 MB. Upload a smaller version.";
 
 /** Identify the file by its first bytes: the browser's declared type is not trusted. */
 function sniff(data: Uint8Array): Media | null {
@@ -26,20 +30,22 @@ export async function POST(req: Request): Promise<Response> {
 
   let data: Uint8Array;
   try {
-    const file = (await req.formData()).get("file");
+    // The file plus room for the form's own boundaries and headers.
+    const file = (await readFormBody(req, MAX_FILE_BYTES + 1 * MB, FILE_TOO_LARGE)).get("file");
     if (!(file instanceof File)) return jsonError({ code: "bad_request", message: "Choose a sample CV to upload." });
-    if (file.size > MAX_FILE_BYTES) return jsonError({ code: "too_large", message: "That file is larger than 10 MB. Upload a smaller version." });
+    if (file.size > MAX_FILE_BYTES) return jsonError({ code: "too_large", message: FILE_TOO_LARGE });
     data = new Uint8Array(await file.arrayBuffer());
-  } catch {
-    return jsonError(BAD_REQUEST);
+  } catch (err) {
+    return jsonError(err instanceof RequestError ? err.body : BAD_REQUEST);
   }
   const mediaType = sniff(data);
   if (!mediaType) {
     return jsonError({ code: "unsupported_file", message: "Upload the sample as a PDF or as an image (PNG, JPG or WEBP). For a Word file, save it as PDF first." });
   }
   return ndjsonStream(req, async (s) => {
-    // Measurements from the PDF itself complement what the model sees.
-    const hints = mediaType === "application/pdf" ? await pdfLayoutHints(data).catch(() => null) : null;
+    // Measurements from the PDF itself complement what the model sees. They are
+    // taken in a worker with a time limit; a PDF that cannot be measured gets none.
+    const hints = mediaType === "application/pdf" ? await pdfLayoutHintsInWorker(data, s.signal) : null;
     return analyzeDesign({ llm, ...s }, { base64: Buffer.from(data).toString("base64"), mediaType, hints });
   });
 }

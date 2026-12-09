@@ -30,9 +30,10 @@ export function isPasswordError(err: unknown): boolean {
   return err instanceof Error && err.name === "PasswordException";
 }
 
-/** Text of every page, pages separated by a blank line. */
-export async function pdfText(pdf: PDFDocumentProxy): Promise<string> {
-  const { text } = await extractText(pdf, { mergePages: false });
+/** Text of the first `maxPages` pages, pages separated by a blank line. */
+export async function pdfText(pdf: PDFDocumentProxy, maxPages = pdf.numPages): Promise<string> {
+  const pages = Array.from({ length: Math.min(pdf.numPages, maxPages) }, (_, i) => i + 1);
+  const { text } = await extractText(pdf, { mergePages: false, pages });
   return text
     .join("\n\n")
     .split("\n")
@@ -48,18 +49,25 @@ export async function pdfText(pdf: PDFDocumentProxy): Promise<string> {
 
 const A4_WIDTH_PT = 595.28;
 const A4_HEIGHT_PT = 841.89;
+/**
+ * PDF limits a page side to 14,400 pt (200 in), but PDF.js reports whatever
+ * the MediaBox says. Gutter detection allocates and scans one bin per point,
+ * so a page outside these bounds is treated as unreadable layout.
+ */
+const MIN_PAGE_SIDE_PT = 72;
+const MAX_PAGE_SIDE_PT = 14_400;
 /** A CV's design is established on its first pages; more adds cost, not signal. */
 const MAX_ANALYSED_PAGES = 3;
 const MAX_FONTS = 8;
 
 /** A run of text on one baseline, in page coordinates (origin top-left). */
-interface Segment {
+export interface Segment {
   x0: number;
   x1: number;
   chars: number;
 }
 
-interface PageText {
+export interface PageText {
   width: number;
   height: number;
   segments: Segment[];
@@ -138,10 +146,10 @@ async function readPage(page: PDFPageProxy): Promise<PageText> {
  * substantial amount of text on both sides. Weighting by characters keeps
  * right-aligned dates or a short contact line from counting as a column.
  */
-function findGutter(page: PageText): number | null {
+export function findGutter(page: PageText): number | null {
   const total = page.segments.reduce((sum, s) => sum + s.chars, 0);
   const bins = Math.ceil(page.width);
-  if (total < 200 || bins < 100) return null;
+  if (total < 200 || bins < 100 || bins > MAX_PAGE_SIDE_PT) return null;
 
   const crossing = new Float64Array(bins);
   for (const s of page.segments) {
@@ -176,6 +184,10 @@ function findGutter(page: PageText): number | null {
   return best ? best.split / page.width : null;
 }
 
+function plausiblePage(page: Pick<PageText, "width" | "height">): boolean {
+  return [page.width, page.height].every((side) => Number.isFinite(side) && side >= MIN_PAGE_SIDE_PT && side <= MAX_PAGE_SIDE_PT);
+}
+
 function round(value: number, digits: number): number {
   const factor = 10 ** digits;
   return Math.round(value * factor) / factor;
@@ -205,7 +217,7 @@ export async function pdfLayoutHints(data: Uint8Array): Promise<PdfLayoutHints> 
     for (let n = 1; n <= Math.min(pdf.numPages, MAX_ANALYSED_PAGES); n++) {
       const page = await readPage(await pdf.getPage(n));
       for (const [key, chars] of page.fontChars) fontChars.set(key, (fontChars.get(key) ?? 0) + chars);
-      if (n === 1) {
+      if (n === 1 && plausiblePage(page)) {
         hints.pageWidthPt = round(page.width, 2);
         hints.pageHeightPt = round(page.height, 2);
         const gutter = findGutter(page);

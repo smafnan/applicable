@@ -16,7 +16,7 @@
  * `useStorageStatus().mode` reports "memory" so the UI can warn.
  */
 import { useSyncExternalStore } from "react";
-import { createStore as createIdbStore, del as idbDel, get as idbGet, set as idbSet, type UseStore } from "idb-keyval";
+import { createStore as createIdbStore, del as idbDel, get as idbGet, set as idbSet, update as idbUpdate, type UseStore } from "idb-keyval";
 import type { z } from "zod";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { createStore as createVanillaStore } from "zustand/vanilla";
@@ -91,6 +91,8 @@ export const RECOVERY_KEY = "applicable:state:recovery";
 export interface PersistedSnapshot {
   version: number;
   savedAt: string;
+  /** Random id of this write. Lets a tab tell whether anyone else has written since it last read or wrote. */
+  rev?: string;
   data: AppData;
 }
 
@@ -390,6 +392,164 @@ export function duplicateApplicationRecord(source: Application, id: string, time
 }
 
 /* ------------------------------------------------------------------ */
+/* Cross-tab merge                                                     */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Several tabs share one stored snapshot. Each tab remembers `base`: the
+ * stored data its in-memory state was last brought in line with (loaded,
+ * merged in, or written by itself). Before writing, and when another tab
+ * says it saved, a tab merges three versions of every record:
+ *
+ *   base   – what was stored when this tab last synced,
+ *   local  – this tab's state now,
+ *   remote – what is stored now (possibly written by another tab).
+ *
+ * The rule, per record (the profile, each application and each design by id,
+ * and each setting by key):
+ *   - changed in this tab since base (edited, added or deleted)  -> this tab's version;
+ *   - otherwise                                                  -> the stored version
+ *     (so another tab's edits, additions and deletions come in).
+ * Nothing either tab changed is lost. Only when both tabs changed the same
+ * record does one version win: the tab that merges keeps its own, and the
+ * other tab then picks that version up. "Changed in this tab" is a reference
+ * check: the store's setters replace only the records they change, so an
+ * untouched record is still the same object as in `base`.
+ */
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((item, i) => sameValue(item, b[i]));
+  }
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  for (const key of keys) if (!sameValue(left[key], right[key])) return false;
+  return true;
+}
+
+const sameItems = <T,>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((item, i) => item === b[i]);
+
+/** Same records, by reference. */
+function sameData(a: AppData, b: AppData): boolean {
+  return a.profile === b.profile && a.settings === b.settings && sameItems(a.applications, b.applications) && sameItems(a.customDesigns, b.customDesigns);
+}
+
+/**
+ * The stored data with every record that did not change since `base` replaced
+ * by base's own object, so the merge below can compare by reference and
+ * records nobody touched keep their identity (no needless re-renders).
+ */
+function alignToBase(remote: AppData, base: AppData): AppData {
+  const list = <T extends { id: string }>(next: T[], prev: T[]): T[] => {
+    const byId = new Map(prev.map((item) => [item.id, item]));
+    const out = next.map((item) => {
+      const old = byId.get(item.id);
+      return old !== undefined && sameValue(item, old) ? old : item;
+    });
+    return sameItems(out, prev) ? prev : out;
+  };
+  let settings = remote.settings;
+  if (sameValue(remote.settings, base.settings)) settings = base.settings;
+  else {
+    const aligned: Record<string, unknown> = { ...remote.settings };
+    for (const key of Object.keys(aligned)) {
+      const old = (base.settings as Record<string, unknown>)[key];
+      if (sameValue(aligned[key], old)) aligned[key] = old;
+    }
+    settings = aligned as Settings;
+  }
+  return {
+    profile: sameValue(remote.profile, base.profile) ? base.profile : remote.profile,
+    applications: list(remote.applications, base.applications),
+    customDesigns: list(remote.customDesigns, base.customDesigns),
+    settings,
+  };
+}
+
+export interface MergeResult {
+  /** The merged data. Records are the same objects as in `local` or in the stored data. */
+  data: AppData;
+  /** The stored data, aligned to `base`: the new base once `data` is in memory. */
+  stored: AppData;
+  /** At least one of this tab's changes was kept, so the result differs from what is stored. */
+  keptLocal: boolean;
+}
+
+/** Three-way merge of this tab's state with the stored state. See the rule above. */
+export function mergeData(base: AppData, local: AppData, remote: AppData): MergeResult {
+  const stored = alignToBase(remote, base);
+  let keptLocal = false;
+  const pick = <T,>(baseValue: T, localValue: T, storedValue: T): T => {
+    if (localValue === baseValue) return storedValue;
+    keptLocal = true;
+    return localValue;
+  };
+
+  const list = <T extends { id: string }>(baseList: T[], localList: T[], storedList: T[]): T[] => {
+    if (localList === baseList) return storedList;
+    const baseById = new Map(baseList.map((item) => [item.id, item]));
+    const localById = new Map(localList.map((item) => [item.id, item]));
+    const storedById = new Map(storedList.map((item) => [item.id, item]));
+    const out: T[] = [];
+    // This tab's order first, for everything this tab has.
+    for (const item of localList) {
+      const value = pick<T | undefined>(baseById.get(item.id), item, storedById.get(item.id));
+      if (value) out.push(value);
+    }
+    // Then records only the stored side has: added by another tab (kept) or deleted here (dropped).
+    storedList.forEach((item, i) => {
+      if (localById.has(item.id)) return;
+      const value = pick<T | undefined>(baseById.get(item.id), undefined, item);
+      if (!value) return;
+      // Place it after the record it follows in the stored list, or first.
+      let at = 0;
+      for (let j = i - 1; j >= 0; j -= 1) {
+        const k = out.findIndex((existing) => existing.id === storedList[j].id);
+        if (k >= 0) {
+          at = k + 1;
+          break;
+        }
+      }
+      out.splice(at, 0, value);
+    });
+    if (sameItems(out, localList)) return localList;
+    return sameItems(out, storedList) ? storedList : out;
+  };
+
+  let settings: Settings;
+  if (local.settings === base.settings) settings = stored.settings;
+  else {
+    const merged: Record<string, unknown> = {};
+    const keys = new Set([...Object.keys(local.settings), ...Object.keys(stored.settings)]);
+    const field = (value: Settings, key: string) => (value as Record<string, unknown>)[key];
+    for (const key of keys) merged[key] = pick(field(base.settings, key), field(local.settings, key), field(stored.settings, key));
+    const asLocal = [...keys].every((key) => merged[key] === field(local.settings, key));
+    settings = asLocal ? local.settings : (merged as Settings);
+  }
+
+  const data: AppData = {
+    profile: pick(base.profile, local.profile, stored.profile),
+    applications: list(base.applications, local.applications, stored.applications),
+    customDesigns: list(base.customDesigns, local.customDesigns, stored.customDesigns),
+    settings,
+  };
+  return { data, stored, keptLocal };
+}
+
+/** The data in a stored snapshot (defaults when nothing is stored). */
+function readStored(raw: unknown, fallbackTime: string): AppData {
+  return raw === undefined || raw === null ? defaultData() : loadSnapshot(raw, fallbackTime).data;
+}
+
+function revOf(raw: unknown): string | null {
+  return isRecord(raw) && typeof raw.rev === "string" && raw.rev ? raw.rev : null;
+}
+
+/* ------------------------------------------------------------------ */
 /* Storage adapters                                                    */
 /* ------------------------------------------------------------------ */
 
@@ -398,6 +558,8 @@ export interface StorageAdapter {
   readonly kind: "indexeddb" | "memory";
   getItem(key: string): Promise<unknown>;
   setItem(key: string, value: unknown): Promise<void>;
+  /** Read-modify-write in one step, so another tab cannot write in between. `fn` must be synchronous. */
+  update(key: string, fn: (current: unknown) => unknown): Promise<void>;
   removeItem(key: string): Promise<void>;
 }
 
@@ -411,6 +573,10 @@ export function createMemoryStorage(initial: Record<string, unknown> = {}): Stor
     },
     async setItem(key, value) {
       items.set(key, structuredClone(value));
+    },
+    async update(key, fn) {
+      const current = items.has(key) ? structuredClone(items.get(key)) : undefined;
+      items.set(key, structuredClone(fn(current)));
     },
     async removeItem(key) {
       items.delete(key);
@@ -435,6 +601,10 @@ export function createIndexedDbStorage(databaseName = "applicable", objectStoreN
     },
     async setItem(key, value) {
       await idbSet(key, value, database());
+    },
+    async update(key, fn) {
+      // One readwrite transaction: IndexedDB runs these one after another across tabs.
+      await idbUpdate(key, fn, database());
     },
     async removeItem(key) {
       await idbDel(key, database());
@@ -507,7 +677,7 @@ export interface AppStore {
   hydrate(): Promise<void>;
   /** Writes pending changes now. Resolves when storage has settled. */
   flush(): Promise<void>;
-  /** Re-reads storage and replaces the state, unless local changes are still unsaved. */
+  /** Re-reads storage (another tab saved) and merges it into the state, keeping this tab's unsaved changes. */
   reload(): Promise<void>;
 }
 
@@ -525,6 +695,10 @@ export function createAppStore(options: AppStoreOptions): AppStore {
   let inFlight: Promise<void> = Promise.resolve();
   let applyingStoredState = false;
   let hydration: Promise<void> | null = null;
+  /** The stored data this tab's state was last brought in line with (see "Cross-tab merge"). */
+  let base: AppData = defaultData();
+  /** `rev` of the snapshot `base` came from, or null when unknown. */
+  let baseRev: string | null = null;
 
   const status = createVanillaStore<StorageStatus>(() => INITIAL_STATUS);
 
@@ -603,6 +777,8 @@ export function createAppStore(options: AppStoreOptions): AppStore {
       applyingStoredState = true;
       set(defaultData());
       applyingStoredState = false;
+      base = selectData(get());
+      baseRev = null;
       status.setState({ saving: false, repair: null });
       inFlight = inFlight
         .then(async () => {
@@ -617,24 +793,55 @@ export function createAppStore(options: AppStoreOptions): AppStore {
     },
   }));
 
+  const applyStored = (data: AppData) => {
+    applyingStoredState = true;
+    useStore.setState(data);
+    applyingStoredState = false;
+  };
+
+  /** Merges what is stored now into this tab's changes and writes the result, in one storage transaction. */
+  const write = async (): Promise<void> => {
+    const local = selectData(useStore.getState());
+    const fromBase = base;
+    const fromRev = baseRev;
+    const rev = newId("rev");
+    let written = local;
+    try {
+      await adapter.update(STORE_KEY, (raw) => {
+        // Nobody else wrote since this tab last synced: this tab's state is the whole truth.
+        const unchanged = fromRev !== null && revOf(raw) === fromRev;
+        written = unchanged ? local : mergeData(fromBase, local, readStored(raw, now())).data;
+        const snapshot: PersistedSnapshot = { version: STORE_VERSION, savedAt: now(), rev, data: written };
+        return snapshot;
+      });
+    } catch (error) {
+      status.setState({
+        error: error instanceof Error && error.message ? error.message : "Could not save to this device.",
+        saving: dirty,
+      });
+      return;
+    }
+    baseRev = rev;
+    if (written === local) {
+      base = written;
+    } else {
+      // The write took in another tab's changes: show them too, without touching
+      // anything edited here while the write was in progress.
+      const current = selectData(useStore.getState());
+      const merged = mergeData(local, current, written);
+      base = merged.stored;
+      if (!sameData(merged.data, current)) applyStored(merged.data);
+    }
+    status.setState({ lastSavedAt: Date.now(), error: null, saving: dirty });
+    options.onSaved?.();
+  };
+
   const flush = (): Promise<void> => {
     if (timer) clearTimeout(timer);
     timer = null;
     if (!dirty) return inFlight;
     dirty = false;
-    const snapshot: PersistedSnapshot = { version: STORE_VERSION, savedAt: now(), data: selectData(useStore.getState()) };
-    inFlight = inFlight.then(async () => {
-      try {
-        await adapter.setItem(STORE_KEY, snapshot);
-        status.setState({ lastSavedAt: Date.now(), error: null, saving: dirty });
-        options.onSaved?.();
-      } catch (error) {
-        status.setState({
-          error: error instanceof Error && error.message ? error.message : "Could not save to this device.",
-          saving: dirty,
-        });
-      }
-    });
+    inFlight = inFlight.then(write);
     return inFlight;
   };
 
@@ -658,12 +865,6 @@ export function createAppStore(options: AppStoreOptions): AppStore {
       scheduleWrite();
     }
   });
-
-  const applyStored = (data: AppData) => {
-    applyingStoredState = true;
-    useStore.setState(data);
-    applyingStoredState = false;
-  };
 
   const hydrate = (): Promise<void> => {
     hydration ??= (async () => {
@@ -689,21 +890,37 @@ export function createAppStore(options: AppStoreOptions): AppStore {
           }
         }
         applyStored(loaded.data);
+        base = loaded.data;
+        baseRev = revOf(raw);
+      } else {
+        base = selectData(useStore.getState());
       }
       status.setState({ hydrated: true, mode, repair });
     })();
     return hydration;
   };
 
-  const reload = async (): Promise<void> => {
-    if (!status.getState().hydrated || dirty) return;
-    try {
-      const raw = await adapter.getItem(STORE_KEY);
-      if (dirty) return;
-      applyStored(raw === undefined || raw === null ? defaultData() : loadSnapshot(raw, now()).data);
-    } catch {
-      // The other tab's state stays unseen until the next successful read.
-    }
+  const reload = (): Promise<void> => {
+    if (!status.getState().hydrated) return Promise.resolve();
+    // Queued behind any write in progress, so `base` always matches what was read or written last.
+    inFlight = inFlight.then(async () => {
+      let raw: unknown;
+      try {
+        raw = await adapter.getItem(STORE_KEY);
+      } catch {
+        return; // The other tab's state stays unseen until the next successful read.
+      }
+      const rev = revOf(raw);
+      if (rev !== null && rev === baseRev) return; // Nothing new since this tab last read or wrote.
+      const current = selectData(useStore.getState());
+      const merged = mergeData(base, current, readStored(raw, now()));
+      base = merged.stored;
+      baseRev = rev;
+      if (!sameData(merged.data, current)) applyStored(merged.data);
+      // Unsaved changes of this tab were kept: make sure they get written.
+      if (merged.keptLocal && !dirty) scheduleWrite();
+    });
+    return inFlight;
   };
 
   return { useStore, status, hydrate, flush, reload };

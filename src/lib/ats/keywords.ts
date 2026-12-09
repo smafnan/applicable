@@ -5,7 +5,7 @@
  */
 import type { JobKeyword, KeywordCategory, KeywordImportance } from "@/lib/types";
 import { findKeyword, indexText, samePhrase, snippetAround, type TextIndex } from "./match";
-import { phraseKey, tokenizeDetailed } from "./normalize";
+import { phraseKey, wordLength } from "./normalize";
 
 export interface RawKeyword {
   term: string;
@@ -52,34 +52,11 @@ interface Draft {
   first: number;
 }
 
-/**
- * Length of a term in words. A run of a script written without spaces
- * counts as one word per two characters, however it was segmented, so a
- * Chinese term is judged the same with or without Intl.Segmenter.
- */
-function termLength(term: string): number {
-  let words = 0;
-  let run = 0;
-  const toks = tokenizeDetailed(term);
-  toks.forEach((t, i) => {
-    if (!t.nospace) {
-      words++;
-      return;
-    }
-    run += t.raw.length;
-    const next = toks[i + 1];
-    if (!next || !next.nospace || next.start !== t.end) {
-      words += Math.ceil(run / 2);
-      run = 0;
-    }
-  });
-  return words;
-}
-
 function locate(idx: TextIndex, raw: RawKeyword): Draft | null {
   const term = raw.term.replace(/\s+/g, " ").trim().replace(/^[-•*\s]+|[.,;:\s]+$/g, "");
   if (!term || term.length > 60) return null;
-  const length = termLength(term);
+  // a run of Chinese or Japanese counts one word per two characters
+  const length = wordLength(term);
   if (length === 0 || length > 6) return null;
   if (GENERIC.has(term.toLowerCase())) return null;
   const category = raw.category ?? "hard_skill";

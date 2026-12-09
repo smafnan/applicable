@@ -5,6 +5,7 @@ import { createAnthropicLlm, toErrorBody, type Llm } from "@/lib/ai/llm";
 import type { StepContext } from "@/lib/ai/pipeline";
 import { AI_MODELS, DEFAULT_AI_MODEL } from "@/lib/types";
 import { checkAccess, jsonError } from "./access";
+import { MB, readJsonBody, RequestError } from "./body";
 
 const isModel = (id: string | null | undefined): id is string => !!id && AI_MODELS.some((m) => m.id === id);
 
@@ -94,8 +95,25 @@ export function ndjsonStream<T>(
 
 export const BAD_REQUEST: ApiErrorBody = { code: "bad_request", message: "The request was incomplete. Reload the page and try again." };
 
-/** A POST handler: access check, key, JSON body validation, then a streamed run. */
-export function streamRoute<I, O>(schema: z.ZodType<I>, run: (ctx: StepContext, input: I) => Promise<O>, maxDurationSec = 300) {
+export interface StreamRouteOptions {
+  /** The route's maxDuration in seconds. */
+  maxDurationSec?: number;
+  /**
+   * Largest JSON body accepted. The default fits a full profile and job
+   * analysis with their source texts (the photo is never sent).
+   */
+  maxBodyBytes?: number;
+}
+
+/** Refusal for a JSON body over the route's limit. */
+export const BODY_TOO_LARGE = "This request is too large to send. Shorten the text and try again.";
+
+/** A POST handler: access check, key, size-limited JSON body validation, then a streamed run. */
+export function streamRoute<I, O>(
+  schema: z.ZodType<I>,
+  run: (ctx: StepContext, input: I) => Promise<O>,
+  { maxDurationSec = 300, maxBodyBytes = 8 * MB }: StreamRouteOptions = {},
+) {
   return async function POST(req: Request): Promise<Response> {
     const denied = checkAccess(req);
     if (denied) return jsonError(denied);
@@ -103,9 +121,9 @@ export function streamRoute<I, O>(schema: z.ZodType<I>, run: (ctx: StepContext, 
     if ("code" in llm) return jsonError(llm);
     let body: unknown;
     try {
-      body = await req.json();
-    } catch {
-      return jsonError(BAD_REQUEST);
+      body = await readJsonBody(req, maxBodyBytes, BODY_TOO_LARGE);
+    } catch (err) {
+      return jsonError(err instanceof RequestError ? err.body : BAD_REQUEST);
     }
     const parsed = schema.safeParse(body);
     if (!parsed.success) return jsonError(BAD_REQUEST);

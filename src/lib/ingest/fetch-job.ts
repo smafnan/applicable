@@ -1,8 +1,9 @@
 /** Fetches a job posting from a public URL and extracts its description. */
 import type { JobFetchResponse } from "../api-types";
 import { IngestError } from "./errors";
-import { extractTextFromFile } from "./files";
 import { extractJobFromHtml, MIN_JOB_TEXT_LENGTH } from "./html";
+import { extractTextInWorker } from "./isolated";
+import { startsWithPdfHeader } from "./limits";
 import { safeFetch, SafeFetchError } from "./safe-fetch";
 import { UrlSafetyError } from "./url-safety";
 
@@ -17,7 +18,19 @@ function decode(body: Uint8Array, contentType: string): string {
   }
 }
 
-export async function fetchJobPosting(rawUrl: string, fetcher: typeof safeFetch = safeFetch): Promise<JobFetchResponse> {
+/** A posting's text is cut to 40,000 characters before analysis, which 10 pages always exceed. */
+const MAX_POSTING_PDF_PAGES = 10;
+
+export interface FetchJobOptions {
+  fetcher?: typeof safeFetch;
+  /** Reads a PDF posting; defaults to the isolated worker. */
+  extractFile?: typeof extractTextInWorker;
+  /** Aborts PDF reading when the client goes away. */
+  signal?: AbortSignal;
+}
+
+export async function fetchJobPosting(rawUrl: string, options: FetchJobOptions = {}): Promise<JobFetchResponse> {
+  const { fetcher = safeFetch, extractFile = extractTextInWorker, signal } = options;
   let url = rawUrl.trim();
   if (url && !/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) url = `https://${url}`;
   let res;
@@ -55,10 +68,15 @@ export async function fetchJobPosting(rawUrl: string, fetcher: typeof safeFetch 
   }
 
   const type = res.contentType.toLowerCase();
-  if (type.includes("pdf") || /\.pdf($|\?)/i.test(res.finalUrl)) {
-    const file = await extractTextFromFile(res.body, "posting.pdf", "application/pdf");
+  // Only a body that really is a PDF reaches the file parser, whatever the link or Content-Type claim:
+  // a "PDF" link must not be able to deliver a Word file or anything else the parser accepts.
+  if (startsWithPdfHeader(res.body)) {
+    const file = await extractFile(res.body, "posting.pdf", "application/pdf", { maxPdfPages: MAX_POSTING_PDF_PAGES, timeoutMs: 15_000, signal });
     if (file.text.trim().length < 200) throw new IngestError("fetch_failed", `The PDF at this link has no readable text. ${PASTE}`);
     return { text: file.text.trim(), title: "", company: "", location: "", source: "text", finalUrl: res.finalUrl, warnings: file.warnings };
+  }
+  if (type.includes("pdf")) {
+    throw new IngestError("fetch_failed", `The file at this link is not a readable PDF. ${PASTE}`);
   }
   if (type && !/html|xml|text\/plain/.test(type)) {
     throw new IngestError("fetch_failed", `This link does not lead to a web page with a job description. ${PASTE}`);
