@@ -94,6 +94,27 @@ describe("fact flags in the workspace (follow-up 1)", () => {
       .toBe(flagKey(flag({ type: "changed_fact", location: "Certifications › AWS › Name", text: "" })));
   });
 
+  it("shows a renamed language, and no old language dismissal hides it (follow-up 13)", () => {
+    const flags = facts((r) => { r.languages[0] = { ...r.languages[0], language: "Japanese", proficiency: "Fluent" }; });
+    expect(flags.map((f) => [f.location, f.text])).toEqual([
+      ["Languages › Japanese › Language", "Japanese"],
+      ["Languages › Japanese › Level", "Fluent"],
+    ]);
+    const [renamed, level] = flags;
+    // Its location is its own: the legacy upgrade leaves it as it is.
+    expect(flagKey(renamed)).toBe("changed_fact|languages › japanese › language|japanese");
+    // Dismissals stored before: the old level card, and the card for a language missing from the profile.
+    const old = [
+      legacy("Languages", "Fluent", "German level differs from your profile (“Native”)."),
+      legacy("Languages", "Fluent", "Japanese level differs from your profile (“Native”)."),
+      legacy("Languages", "Japanese", "This language is not in your profile."),
+      legacy("Languages", "Japanese", "Japanese level differs from your profile (“German”)."),
+    ];
+    expect(withoutDismissed(flags, old)).toEqual([renamed]);
+    // Dismissing it hides it alone.
+    expect(withoutDismissed(flags, dismissFlag([], renamed))).toEqual([level]);
+  });
+
   it("replaces an old dismissal when the same flag is dismissed again", () => {
     const [, phone] = facts((r) => { r.contact.phone = ""; r.contact.email = ""; });
     const old = legacy("Contact", "(empty)", "Phone differs from your profile (“+1 555 010 2030”).");

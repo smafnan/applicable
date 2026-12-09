@@ -14,7 +14,7 @@ import { api, isAbort } from "@/lib/api-client";
 import { scoreResume } from "@/lib/ats";
 import { DEFAULT_DESIGN_ID, PRESET_DESIGNS, resolveDesign } from "@/lib/design/presets";
 import { generateDocuments } from "@/lib/generate";
-import { useAiStatus } from "@/lib/hooks/use-ai-status";
+import { missingSetup, useAiStatus } from "@/lib/hooks/use-ai-status";
 import { isProfileUsable, newId, profileToResume } from "@/lib/resume";
 import { flushAppStore, useAppStore, useHydrated } from "@/lib/store";
 import type { Application, GenerationOptions, JobAnalysis, JobKeyword, JobPosting, KeywordMatch, MasterProfile } from "@/lib/types";
@@ -92,6 +92,7 @@ function Wizard() {
   const settings = useAppStore((s) => s.settings);
   const customDesigns = useAppStore((s) => s.customDesigns);
   const ai = useAiStatus();
+  const missing = missingSetup(ai);
 
   const [draft] = useState(readDraft);
   const [input, setInput] = useState(draft.input);
@@ -333,9 +334,13 @@ function Wizard() {
             Applicable tailors what is true about you — it needs your career history before it can write anything. Your job text below is kept.
           </Callout>
         ) : null}
-        {ready && ai.ready === false ? (
-          <Callout variant="warning" title={ai.needsAccessCode ? "Enter your access code" : "Connect Claude to start drafting"} action={<Button asChild variant="primary" size="sm"><Link href="/settings">Open settings</Link></Button>}>
-            {ai.needsAccessCode ? "This deployment is protected by an access code." : "Add your Claude API key in Settings. It is stored only in this browser."}
+        {ready && missing ? (
+          <Callout variant="warning" title={missing === "code" ? "Enter your access code" : "Connect Claude to start drafting"} action={<Button asChild variant="primary" size="sm"><Link href="/settings">Open settings</Link></Button>}>
+            {missing === "code"
+              ? "This deployment is protected by an access code."
+              : missing === "key-and-code"
+                ? "Add your Claude API key and the access code you were given in Settings. Both are stored only in this browser."
+                : "Add your Claude API key in Settings. It is stored only in this browser."}
           </Callout>
         ) : null}
         {problem ? (

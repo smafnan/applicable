@@ -10,13 +10,14 @@ const profile = (name: string) => ({ ...emptyProfile(), contact: { ...emptyProfi
 describe("restore confirmation", () => {
   it("says what will be replaced and by what", () => {
     const current: AppData = { ...defaultData(), profile: profile("Sam Rivera"), applications: [app("a"), app("b"), app("c")] };
-    const file = serializeBackup({ ...defaultData(), profile: profile("Maya Okonkwo"), applications: [app("x")] }, "2026-11-02T10:00:00.000Z");
+    const theirs = { ...defaultData().settings, pageSize: "Letter" as const };
+    const file = serializeBackup({ ...defaultData(), profile: profile("Maya Okonkwo"), applications: [app("x")], settings: theirs }, "2026-11-02T10:00:00.000Z");
     const parsed = parseBackup(file);
     if (!parsed.ok) throw new Error(parsed.error);
     const { description, problems } = describeRestore(parsed, current);
     expect(description).toBe(
       "This replaces your profile and 3 applications in this browser with the backup from 2 Nov 2026: the profile of Maya Okonkwo and 1 application. " +
-        "Your settings are replaced with the backup’s: model, paper size, default design and drafting defaults. " +
+        "The model and drafting defaults in Settings are replaced with the backup’s. " +
         "Anything added or changed since the backup was made will be lost. Your API key and access code are kept.",
     );
     expect(problems).toEqual([]);
@@ -28,7 +29,7 @@ describe("restore confirmation", () => {
     if (!parsed.ok) throw new Error(parsed.error);
     expect(describeRestore(parsed, current).description).toBe(
       "This replaces 2 applications in this browser with the backup from 2 Nov 2026: the profile of Maya Okonkwo and 0 applications. " +
-        "Your settings are replaced with the backup’s: model, paper size, default design and drafting defaults. " +
+        "The model and drafting defaults in Settings stay as they are. " +
         "Anything added or changed since the backup was made will be lost. Your API key and access code are kept.",
     );
   });
@@ -43,12 +44,61 @@ describe("restore confirmation", () => {
     const { description, problems } = describeRestore(parsed, defaultData());
     expect(description).toBe(
       "This restores the backup: no profile and 1 application. " +
-        "Your settings are replaced with the backup’s: model, paper size, default design and drafting defaults. Your API key and access code are kept.",
+        "The model and drafting defaults in Settings stay as they are. Your API key and access code are kept.",
     );
     expect(problems).toEqual([
       "The profile in the file couldn’t be read, so there will be no profile.",
       "2 applications in the file couldn’t be read and will be left out.",
     ]);
+  });
+
+  it("says exactly what happens to the settings, and is true to it", () => {
+    const store = useAppStore.getState();
+    const mine = { model: "claude-haiku-5-5", pageSize: "Letter" as const, defaultDesignId: "mine", defaultOptions: generationOptionsSchema.parse({ tone: "direct" }) };
+    const setMine = () => {
+      store.clearAll();
+      store.updateSettings({ apiKey: "sk-ant-mine", accessCode: "code-mine", ...mine });
+    };
+    const settingsLine = (text: string) => {
+      const parsed = parseBackup(text);
+      if (!parsed.ok) throw new Error(parsed.error);
+      const sentence = describeRestore(parsed, useAppStore.getState()).description.match(/[^.]*\bSettings\b[^.]*\./)?.[0].trim();
+      expect(useAppStore.getState().importData(text)).toEqual({ ok: true });
+      return sentence;
+    };
+    const credentials = { apiKey: "sk-ant-mine", accessCode: "code-mine" };
+
+    // A backup with settings of its own.
+    setMine();
+    const theirs = { ...defaultData().settings, model: "claude-sonnet-5-5", defaultOptions: generationOptionsSchema.parse({ tone: "warm" }) };
+    expect(settingsLine(serializeBackup({ ...defaultData(), settings: theirs }))).toBe("The model and drafting defaults in Settings are replaced with the backup’s.");
+    expect(useAppStore.getState().settings).toEqual({ ...theirs, ...credentials });
+
+    // A hand-made backup with no settings at all: a restore sets them back to the defaults.
+    setMine();
+    const handMade = JSON.stringify({ profile: profile("Maya Okonkwo"), applications: [] });
+    expect(settingsLine(handMade)).toBe("The model and drafting defaults in Settings are reset to the standard ones.");
+    expect(useAppStore.getState().settings).toEqual({ ...defaultData().settings, ...credentials });
+
+    // The same settings as now (even in another key order): nothing changes.
+    setMine();
+    const sameSettings = { ...mine, defaultOptions: Object.fromEntries(Object.entries(mine.defaultOptions).reverse()) };
+    const same = JSON.stringify({ profile: null, applications: [], settings: sameSettings });
+    expect(settingsLine(same)).toBe("The model and drafting defaults in Settings stay as they are.");
+    expect(useAppStore.getState().settings).toEqual({ ...defaultData().settings, ...mine, ...credentials });
+    useAppStore.getState().clearAll();
+  });
+
+  it("does not say a backup made with the standard settings has none", () => {
+    // Exported by the app from a browser whose settings were never changed: the file has settings, and they are the standard ones.
+    const file = serializeBackup({ ...defaultData(), profile: profile("Maya Okonkwo") }, "2026-11-02T10:00:00.000Z");
+    expect(JSON.parse(file).data.settings).toBeTruthy();
+    const parsed = parseBackup(file);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const current: AppData = { ...defaultData(), settings: { ...defaultData().settings, pageSize: "Letter" } };
+    const { description } = describeRestore(parsed, current);
+    expect(description).not.toContain("no settings of its own");
+    expect(description).toContain("The model and drafting defaults in Settings are reset to the standard ones.");
   });
 
   it("is true to what a restore does with the settings", () => {

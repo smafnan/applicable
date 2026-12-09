@@ -1,0 +1,38 @@
+import type { AiStatus } from "@/lib/hooks/use-ai-status";
+
+export interface ConnectStep {
+  /** Shown with a tick. An unknown status counts as done, as everywhere else: drafting stays available. */
+  done: boolean;
+  text: string;
+  /** Label of the link to Settings while the step is still to do; null once done. */
+  cta: string | null;
+}
+
+/** The dashboard's "Connect Claude" setup step, worded for how this app reaches Claude. */
+export function connectStep(ai: Pick<AiStatus, "ready" | "needsKey" | "needsAccessCode" | "keySource" | "server">): ConnectStep {
+  if (ai.needsKey && ai.needsAccessCode) {
+    return {
+      done: false,
+      text: "In Settings, add your Claude API key and the access code you were given, so Applicable can read postings and draft for you. Both stay in this browser.",
+      cta: "Add key and code",
+    };
+  }
+  if (ai.needsKey) {
+    return { done: false, text: "Add your Claude API key so Applicable can read postings and draft for you. It stays in this browser.", cta: "Add API key" };
+  }
+  if (ai.needsAccessCode) {
+    const text =
+      ai.keySource === "user"
+        ? "Your API key is saved, but this app is also protected by an access code. Enter the code you were given in Settings."
+        : "This app has its own Claude key, protected by an access code. Enter the code you were given in Settings.";
+    return { done: false, text, cta: "Enter access code" };
+  }
+  if (ai.keySource === "user") return { done: true, text: "Connected with your own Claude API key. It stays in this browser.", cta: null };
+  if (ai.keySource === "server") {
+    const text = ai.server?.accessCodeRequired
+      ? "This app has its own Claude key, and your access code is saved in this browser. There is nothing else to add."
+      : "This app has its own Claude key, so there is nothing to add. You can still use your own key in Settings.";
+    return { done: true, text, cta: null };
+  }
+  return { done: ai.ready !== false, text: "Applicable reads postings and drafts with Claude. You can check the connection in Settings.", cta: null };
+}

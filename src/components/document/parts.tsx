@@ -1,7 +1,9 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
+import type { FontId } from "@/lib/design/fonts";
 import type { DesignSpec } from "@/lib/design/spec";
+import { textWidthEm } from "@/lib/design/text-width";
 import { linkHref } from "@/lib/export/links";
 import type { ContactInfo } from "@/lib/types";
 import { Unit } from "./units";
@@ -56,6 +58,26 @@ export function contactItems(contact: ContactInfo): Array<{ key: string; icon: I
   });
   return items;
 }
+
+/** The icon before a contact item: as wide as 0.95em of the item's text, then a fixed gap (document.css, .cv-contact-item svg). */
+export const CONTACT_ICON = { em: 0.95, gapPt: 3.5 } as const;
+
+/** The room for a contact item on one line of a narrow sidebar, for its body font's letter widths. */
+export interface ContactLine {
+  /** Room for the icon and the text, in em of the sidebar's text, the icon's fixed gap already taken off. */
+  room: number;
+  /** The icon's width in em of the item's text (it scales with the item), or 0 without icons. */
+  icon: number;
+  /** The body font. */
+  font: FontId | string;
+}
+
+/**
+ * Room kept free when weighing by the font's widths, for the widening the
+ * estimate leaves out: letter pairs that widen by less than 0.01em (under
+ * 0.05% of a realistic address, see FONT_KERNING) and layout rounding.
+ */
+const FONT_SLACK = 0.005;
 
 /** Smallest size, in em, an item is set at to stay on one line. */
 const FIT_FLOOR = 0.72;
@@ -117,23 +139,30 @@ function widthInChars(text: string): number {
  * (the sidebar CSS allows breaks anywhere) rather than running off it.
  * Lengths are weighed by letter width, so a run of wide letters such as
  * "MWMW…" is set smaller, or wraps, instead of running past the sidebar.
+ *
+ * With `line`, the item is also weighed by the body font's own measured
+ * letter widths (textWidthEm), since fonts differ a lot: an "m" is 0.78em in
+ * EB Garamond and 1.07em in Libre Baskerville. The smaller of the two sizes
+ * is used, so an item is never set larger than by character count, and an
+ * address that fitted with room to spare keeps its size.
  */
-export function contactFit(text: string, fitChars: number | undefined): CSSProperties | undefined {
+export function contactFit(text: string, fitChars: number | undefined, line?: ContactLine): CSSProperties | undefined {
   if (!fitChars || /\s/.test(text)) return undefined;
-  const chars = widthInChars(text);
-  if (chars <= fitChars) return undefined;
-  const scale = fitChars / chars;
+  const byCount = fitChars / widthInChars(text);
+  const byFont = line ? (line.room * (1 - FONT_SLACK)) / (textWidthEm(text, line.font) + line.icon) : Infinity;
+  const scale = Math.min(byCount, byFont);
+  if (scale >= 1) return undefined;
   return scale >= FIT_FLOOR ? { fontSize: `${scale.toFixed(3)}em`, whiteSpace: "nowrap" } : { fontSize: `${FIT_FLOOR}em` };
 }
 
 /** `fitChars`: roughly how many characters fit on one line (narrow sidebars); see contactFit. */
-export function ContactList({ contact, icons, fitChars }: { contact: ContactInfo; icons: boolean; fitChars?: number }) {
+export function ContactList({ contact, icons, fitChars, line }: { contact: ContactInfo; icons: boolean; fitChars?: number; line?: ContactLine }) {
   const items = contactItems(contact);
   if (items.length === 0) return null;
   return (
     <ul className="cv-contact">
       {items.map((item) => (
-        <li key={item.key} className="cv-contact-item" style={contactFit(item.text, fitChars)}>
+        <li key={item.key} className="cv-contact-item" style={contactFit(item.text, fitChars, line)}>
           {icons ? <Icon name={item.icon} /> : null}
           {item.href ? <a href={item.href}>{item.text}</a> : <span>{item.text}</span>}
         </li>

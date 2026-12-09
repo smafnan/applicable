@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { FONT_IDS, type FontId } from "@/lib/design/fonts";
+import { PRESET_DESIGNS } from "@/lib/design/presets";
+import type { DesignSpec } from "@/lib/design/spec";
+import { PAGE_MM } from "@/lib/design/vars";
 import { contactFit } from "./parts";
+import { sideContactLine, sideFitChars } from "./ResumeDocument";
 
 /** contactFit as it was before wide letters were measured: one average-width character per character. */
 function byCount(text: string, fitChars: number): { fontSize: string; whiteSpace?: string } | undefined {
@@ -95,5 +100,155 @@ describe("ordinary contact items keep their size", () => {
   it("leaves items with spaces, and lists without a width, alone", () => {
     expect(contactFit("Flat 4, 12 Long Street Name, London", 20)).toBeUndefined();
     expect(contactFit("MWMWMWMWMWMWMWMWMWMW.com", undefined)).toBeUndefined();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Follow-up 15: sized by the body font's own letter widths             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Widths in em of whole items as Chromium sets them in each body font, in
+ * FONT_IDS order: measured on the dev server once every font had loaded
+ * (document.fonts.ready), each item in a <span> at 1000px with the font's CSS
+ * stack, weight 400. Independent of FONT_WIDTHS: whole words, with kerning.
+ */
+const SET_EM: Record<string, number[]> = {
+  "mmmmmmmmmmmmmmmmmmmm.com": [19.855, 18.624, 20.785, 19.773, 18.476, 23.659, 23.087, 20.607, 21.419, 19.652, 17.970, 18.827, 22.126, 20.132, 19.934, 17.425, 21.426, 23.988, 17.528, 14.400],
+  "ЖЖЖЖЖЖЖЖЖЖЖЖ@ПОЧТА.РФ": [17.699, 15.301, 16.036, 16.739, 17.479, 18.442, 17.668, 17.607, 17.669, 17.543, 14.805, 17.175, 19.310, 17.513, 17.719, 17.624, 17.526, 16.728, 16.605, 12.600],
+  "maya.okonkwo@example.com": [14.377, 12.836, 14.202, 13.630, 13.087, 15.297, 15.412, 13.957, 14.586, 13.656, 12.432, 13.632, 14.726, 13.844, 13.504, 11.505, 14.402, 15.673, 12.417, 14.400],
+  "linkedin.com/in/alexandra-konstantinopoulou": [21.316, 19.323, 21.371, 20.203, 19.883, 22.801, 23.136, 21.354, 22.291, 20.544, 18.578, 19.735, 22.445, 21.948, 20.825, 17.827, 22.054, 23.854, 18.246, 25.800],
+  "иван.петров@почта.рф": [11.359, 10.427, 11.442, 10.977, 11.089, 12.119, 11.276, 10.864, 11.333, 10.971, 9.897, 10.902, 12.138, 11.074, 11.125, 9.181, 11.718, 9.986, 9.848, 12.000],
+  "office@fifty-fifth.ffi": [9.039, 7.799, 8.650, 8.251, 8.370, 9.201, 9.188, 8.077, 9.447, 8.470, 7.733, 7.925, 9.672, 8.962, 8.740, 7.330, 8.944, 9.658, 8.187, 13.200],
+};
+
+const PT_MM = 25.4 / 72;
+
+/** The sidebar designs, as shipped and as the item found them (text size 8.5, margins 9), and at the ends of every range. */
+function sidebarDesigns(): DesignSpec[] {
+  const out: DesignSpec[] = [];
+  for (const preset of PRESET_DESIGNS.filter((d) => d.layout.type !== "single")) {
+    for (const [baseSize, margin] of [[preset.fonts.baseSize, preset.page.margin], [8.5, 9], [8.5, 8], [12.5, 8], [12.5, 28], [10, 16]]) {
+      for (const sidebarWidth of [preset.layout.sidebarWidth, 22, 42]) {
+        for (const contactIcons of [true, false]) {
+          for (const size of ["A4", "Letter"] as const) {
+            const d = structuredClone(preset);
+            d.fonts.baseSize = baseSize;
+            d.page.margin = margin;
+            d.page.size = size;
+            d.layout.sidebarWidth = sidebarWidth;
+            d.header.contactIcons = contactIcons;
+            out.push(d);
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * How far, in mm, an item set as contactFit says runs past the sidebar's
+ * content box, by its width as Chromium sets it. An item without nowrap
+ * wraps inside the box (the sidebar allows breaks anywhere), so it never does.
+ */
+function pastContentBox(design: DesignSpec, text: string, setEm: number): number {
+  const fit = contactFit(text, sideFitChars(design), sideContactLine(design));
+  if (fit?.whiteSpace !== "nowrap") return -Infinity;
+  const fontMm = design.fonts.baseSize * 0.95 * PT_MM * em(fit);
+  const content = (PAGE_MM[design.page.size].width * design.layout.sidebarWidth) / 100 - 2 * design.page.margin * 0.7;
+  const icon = design.header.contactIcons ? 0.95 * fontMm + 3.5 * PT_MM : 0;
+  return icon + setEm * fontMm - content;
+}
+
+describe("contact items sized by the body font (follow-up 15)", () => {
+  it("keeps the items the review found running past the sidebar inside its content box", () => {
+    const cases: Array<[string, FontId[]]> = [
+      ["mmmmmmmmmmmmmmmmmmmm.com", ["montserrat", "poppins", "libre-baskerville"]],
+      ["ЖЖЖЖЖЖЖЖЖЖЖЖ@ПОЧТА.РФ", ["merriweather"]],
+      ["maya.okonkwo@example.com", ["open-sans"]],
+    ];
+    for (const [text, fonts] of cases) {
+      for (const font of fonts) {
+        for (const d of sidebarDesigns()) {
+          d.fonts.body = font;
+          const past = pastContentBox(d, text, SET_EM[text][FONT_IDS.indexOf(font)]);
+          expect(past, `${text} in ${font}, ${d.name} ${d.fonts.baseSize}pt, margin ${d.page.margin}, sidebar ${d.layout.sidebarWidth}%`).toBeLessThanOrEqual(0);
+        }
+      }
+    }
+  });
+
+  it("keeps every measured item inside the content box in every body font and sidebar", () => {
+    for (const [text, widths] of Object.entries(SET_EM)) {
+      FONT_IDS.forEach((font, i) => {
+        for (const d of sidebarDesigns()) {
+          d.fonts.body = font;
+          expect(pastContentBox(d, text, widths[i]), `${text} in ${font}, ${d.name} ${d.fonts.baseSize}pt`).toBeLessThanOrEqual(0);
+        }
+      });
+    }
+  });
+
+  it("never sets an item larger than the estimate by character count did", () => {
+    const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_@/+%&~éЖжΩ山";
+    let seed = 11;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+    const designs = sidebarDesigns();
+    for (let i = 0; i < 3000; i++) {
+      const text = Array.from({ length: 6 + Math.floor(next() * 40) }, () => chars[Math.floor(next() * chars.length)]).join("");
+      const d = designs[i % designs.length];
+      d.fonts.body = FONT_IDS[i % FONT_IDS.length];
+      const fitChars = sideFitChars(d);
+      expect(em(contactFit(text, fitChars, sideContactLine(d))), text).toBeLessThanOrEqual(em(contactFit(text, fitChars)));
+    }
+  });
+
+  it("sets an address the same as before where it already fitted", () => {
+    // The Sage design (Lato): "maya.okonkwo@example.com" was 8 px clear of the edge at 0.958em.
+    const sage = PRESET_DESIGNS.find((d) => d.id === "sage")!;
+    expect(contactFit("maya.okonkwo@example.com", sideFitChars(sage), sideContactLine(sage))).toEqual(contactFit("maya.okonkwo@example.com", sideFitChars(sage)));
+    // Wherever an address sat inside the content box at the size the count gave it, with 2% to spare, that
+    // size stays. Closer to the edge, kerning (up to 1% in Raleway) and the room kept for it may set it up to 2% smaller.
+    let fitted = 0;
+    for (const [text, widths] of Object.entries(SET_EM).filter(([t]) => /^[!-~]+$/.test(t))) {
+      FONT_IDS.forEach((font, i) => {
+        for (const d of sidebarDesigns()) {
+          d.fonts.body = font;
+          const before = contactFit(text, sideFitChars(d));
+          if (before && before.whiteSpace !== "nowrap") continue; // wrapped at the smallest size
+          const fontMm = d.fonts.baseSize * 0.95 * PT_MM * em(before);
+          const content = (PAGE_MM[d.page.size].width * d.layout.sidebarWidth) / 100 - 2 * d.page.margin * 0.7;
+          const icon = d.header.contactIcons ? 0.95 * fontMm + 3.5 * PT_MM : 0;
+          const used = (icon + widths[i] * fontMm) / content;
+          if (used > 1) continue;
+          fitted++;
+          const after = contactFit(text, sideFitChars(d), sideContactLine(d));
+          const where = `${text} in ${font}, ${d.name} ${d.fonts.baseSize}pt, margin ${d.page.margin}, sidebar ${d.layout.sidebarWidth}%`;
+          if (used <= 0.98) expect(after, where).toEqual(before);
+          else expect(em(after), where).toBeGreaterThanOrEqual(em(before) * 0.98);
+        }
+      });
+    }
+    expect(fitted).toBeGreaterThan(1000);
+  });
+
+  it("sets an address in Cyrillic at most a little smaller than before", () => {
+    // Fonts without Cyrillic show it in the reader's system font, so it is weighed by the widest letters measured in any font.
+    for (const font of FONT_IDS) {
+      for (const d of sidebarDesigns()) {
+        d.fonts.body = font;
+        const before = em(contactFit("иван.петров@почта.рф", sideFitChars(d)));
+        const after = em(contactFit("иван.петров@почта.рф", sideFitChars(d), sideContactLine(d)));
+        if (after < 0.721) continue; // wraps at the smallest size either way
+        expect(after, `${font}, ${d.name} ${d.fonts.baseSize}pt, margin ${d.page.margin}, sidebar ${d.layout.sidebarWidth}%`).toBeGreaterThanOrEqual(before * 0.96);
+      }
+    }
+  });
+
+  it("leaves items with spaces, and lists without a width, alone", () => {
+    const slate = PRESET_DESIGNS.find((d) => d.id === "slate")!;
+    expect(contactFit("Flat 4, 12 Long Street Name, London", sideFitChars(slate), sideContactLine(slate))).toBeUndefined();
+    expect(contactFit("MWMWMWMWMWMWMWMWMWMW.com", undefined, sideContactLine(slate))).toBeUndefined();
   });
 });

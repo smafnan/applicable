@@ -1,4 +1,5 @@
-import type { AppData, RepairReport } from "@/lib/store";
+import { defaultSettings, type AppData, type RepairReport } from "@/lib/store";
+import type { Settings } from "@/lib/types";
 import { formatDate, pluralize } from "@/lib/utils";
 
 /** "a, b and c" */
@@ -16,6 +17,31 @@ function contents(data: AppData, own: boolean): string {
   return listOf(parts);
 }
 
+/**
+ * The settings a restore replaces (all but the credentials, which backups
+ * never contain), as text that compares by value whatever the key order.
+ */
+function restoredSettings(settings: Settings): string {
+  const { apiKey: _apiKey, accessCode: _accessCode, ...rest } = settings;
+  const sorted = (_key: string, value: unknown) =>
+    value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value;
+  return JSON.stringify(rest, sorted);
+}
+
+/**
+ * What a restore does to the settings. "Model" and "Drafting defaults" are
+ * what the Settings page calls them; the latter covers paper size, default
+ * design and the drafting options.
+ */
+function settingsChange(backup: Settings, current: Settings): string {
+  const theirs = restoredSettings(backup);
+  if (theirs === restoredSettings(current)) return "The model and drafting defaults in Settings stay as they are.";
+  // A file without settings (for example one made by hand) restores the defaults, and
+  // so does one exported with the defaults: the parsed file cannot tell them apart.
+  if (theirs === restoredSettings(defaultSettings())) return "The model and drafting defaults in Settings are reset to the standard ones.";
+  return "The model and drafting defaults in Settings are replaced with the backup’s.";
+}
+
 export interface RestoreSummary {
   /** What is in this browser now and what replaces it. */
   description: string;
@@ -28,8 +54,8 @@ export function describeRestore(backup: { data: AppData; report: RepairReport; e
   const date = backup.exportedAt ? formatDate(backup.exportedAt) : "";
   const source = `the backup${date ? ` from ${date}` : ""}: ${contents(backup.data, false)}.`;
   const empty = !current.profile && !current.applications.length && !current.customDesigns.length;
-  // importData replaces every setting except the credentials, which backups never contain.
-  const settings = "Your settings are replaced with the backup’s: model, paper size, default design and drafting defaults.";
+  // importData replaces every setting except the credentials.
+  const settings = settingsChange(backup.data.settings, current.settings);
   const kept = "Your API key and access code are kept.";
   const description = empty
     ? `This restores ${source} ${settings} ${kept}`

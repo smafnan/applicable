@@ -634,6 +634,46 @@ describe("changed facts: one location per field", () => {
     ]);
   });
 
+  it("flags a language renamed in the CV, at the language's own place (follow-up 13)", () => {
+    const p = fullProfile();
+    const flags = factFlags(cvWith(p, (r) => { r.languages[0].language = "Japanese"; }), p);
+    expect(where(flags)).toEqual([["Languages › Japanese › Language", "Japanese"]]);
+    expect(flags[0].reason).toBe("Language differs from your profile (“German”).");
+    expect(flags[0].suggestion).toBe("Restore “German”, or update your profile if the profile is the one that is wrong.");
+    expect(flags[0].severity).toBe("high");
+  });
+
+  it("flags a renamed language and its changed level as two facts, and a blanked name as empty", () => {
+    const p = fullProfile();
+    const both = factFlags(cvWith(p, (r) => { r.languages[0] = { ...r.languages[0], language: "Japanese", proficiency: "Basic" }; }), p);
+    expect(where(both)).toEqual([
+      ["Languages › Japanese › Language", "Japanese"],
+      ["Languages › Japanese › Level", "Basic"],
+    ]);
+    expect(new Set(both.map((f) => f.id)).size).toBe(2);
+    expect(where(factFlags(cvWith(p, (r) => { r.languages[1].language = ""; }), p))).toEqual([["Languages › language › Language", "(empty)"]]);
+  });
+
+  it("does not flag a language retyped in place as another language of the profile", () => {
+    const p = fullProfile();
+    // The entries were overwritten instead of moved: each now names the other profile language, at its level.
+    const swapped = cvWith(p, (r) => {
+      r.languages[0] = { ...r.languages[0], language: "French", proficiency: "Fluent" };
+      r.languages[1] = { ...r.languages[1], language: "German", proficiency: "Native" };
+    });
+    expect(factFlags(swapped, p)).toEqual([]);
+    // At a level that language does not have, only the level is flagged, against that language.
+    const wrongLevel = factFlags(cvWith(p, (r) => { r.languages[0] = { ...r.languages[0], language: "French", proficiency: "Native" }; }), p);
+    expect(where(wrongLevel)).toEqual([["Languages › French › Level", "Native"]]);
+    expect(wrongLevel[0].reason).toBe("French level differs from your profile (“Fluent”).");
+  });
+
+  it("does not flag a language written in other case or spacing, or two languages swapped in order", () => {
+    const p = fullProfile();
+    expect(factFlags(cvWith(p, (r) => { r.languages[0].language = "  german "; }), p)).toEqual([]);
+    expect(factFlags(cvWith(p, (r) => { r.languages.reverse(); }), p)).toEqual([]);
+  });
+
   it("never numbers an entry into a name another entry already has", () => {
     const p = fullProfile();
     const project = (id: string, name: string) => ({ ...p.projects[0], id, name });

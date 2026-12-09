@@ -7,7 +7,7 @@ import { PageContainer } from "@/components/shell/AppShell";
 import { Button, Callout, Card, ConfirmDialog, Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle, Field, FileDrop, PageHeader, Progress, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, toast } from "@/components/ui";
 import { ApiError } from "@/lib/api-types";
 import { api, isAbort } from "@/lib/api-client";
-import { useAiStatus } from "@/lib/hooks/use-ai-status";
+import { missingSetup, useAiStatus } from "@/lib/hooks/use-ai-status";
 import { emptyProfile, isProfileUsable } from "@/lib/resume";
 import { flushAppStore, useAppStore, useHydrated } from "@/lib/store";
 import type { MasterProfile } from "@/lib/types";
@@ -18,6 +18,7 @@ const ACCEPT = [".pdf", ".docx", ".txt", ".md"] as const;
 /** Upload-or-paste importer. Calls `onDone` with the parsed profile. */
 function Importer({ onDone, compact = false }: { onDone: (profile: MasterProfile, warnings: string[]) => void; compact?: boolean }) {
   const ai = useAiStatus();
+  const missing = missingSetup(ai);
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -42,9 +43,13 @@ function Importer({ onDone, compact = false }: { onDone: (profile: MasterProfile
 
   return (
     <div className="space-y-4">
-      {ai.ready === false ? (
+      {missing === "code" ? (
+        <Callout variant="warning" title="Enter your access code to import a CV">
+          Reading a CV into structured sections uses the AI, and this app is protected by an access code. Enter the code you were given in Settings — or start from a blank profile and type it in.
+        </Callout>
+      ) : missing ? (
         <Callout variant="warning" title="Connect Claude to import a CV">
-          Reading a CV into structured sections uses the AI. Add your API key in Settings — or start from a blank profile and type it in.
+          Reading a CV into structured sections uses the AI. {missing === "key-and-code" ? "Add your API key and the access code you were given in Settings" : "Add your API key in Settings"} — or start from a blank profile and type it in.
         </Callout>
       ) : null}
       <Tabs defaultValue="file">
