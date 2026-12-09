@@ -20,7 +20,7 @@ export function NoLetter({ onWrite, busy }: { onWrite: () => void; busy: boolean
       icon={<MailPlus aria-hidden="true" />}
       title="No cover letter yet"
       action={
-        <Button onClick={onWrite} loading={busy} loadingText="Writing…">
+        <Button variant="primary" onClick={onWrite} loading={busy} loadingText="Writing…">
           Write the cover letter
         </Button>
       }

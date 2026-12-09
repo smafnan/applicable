@@ -82,7 +82,7 @@ function Composer() {
             "Works with a link or pasted text"
           )}
         </p>
-        <Button size="lg" disabled={!trimmed} leadingIcon={<Sparkles aria-hidden="true" />} onClick={go}>
+        <Button variant="primary" size="lg" disabled={!trimmed} leadingIcon={<Sparkles aria-hidden="true" />} onClick={go}>
           Tailor my CV
         </Button>
       </div>
@@ -109,7 +109,7 @@ function SetupSteps({ profileReady, aiReady }: { profileReady: boolean; aiReady:
           </div>
           <p className="flex-1 text-[0.8125rem] leading-relaxed text-ink-muted">{step.text}</p>
           {i === current && i < 2 ? (
-            <Button asChild size="sm" className="self-start">
+            <Button asChild variant="primary" size="sm" className="self-start">
               <Link href={step.href}>{step.cta}</Link>
             </Button>
           ) : null}
@@ -242,7 +242,7 @@ export function Dashboard() {
             <Skeleton className="h-28" />
           </div>
         ) : applications.length === 0 ? (
-          <EmptyState icon={<FileText aria-hidden="true" />} title="Nothing here yet" framed action={<Button asChild trailingIcon={<ArrowRight aria-hidden="true" />}><Link href="/new">Start your first application</Link></Button>}>
+          <EmptyState icon={<FileText aria-hidden="true" />} title="Nothing here yet" framed action={<Button asChild variant="primary" trailingIcon={<ArrowRight aria-hidden="true" />}><Link href="/new">Start your first application</Link></Button>}>
             Every job you tailor for is saved here with its CV, cover letter and match score.
           </EmptyState>
         ) : (

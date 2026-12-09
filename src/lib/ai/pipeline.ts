@@ -27,7 +27,6 @@ import {
   matchProfileKeywords,
   mergeMatches,
   profileToPlainText,
-  resumeToPlainText,
   scoreResume,
   tokenize,
   usableKeywords,
