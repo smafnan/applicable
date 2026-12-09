@@ -5,7 +5,7 @@
  */
 import type { JobKeyword, KeywordCategory, KeywordImportance } from "@/lib/types";
 import { findKeyword, indexText, samePhrase, snippetAround, type TextIndex } from "./match";
-import { phraseKey, tokenize } from "./normalize";
+import { phraseKey, tokenizeDetailed } from "./normalize";
 
 export interface RawKeyword {
   term: string;
@@ -52,21 +52,48 @@ interface Draft {
   first: number;
 }
 
+/**
+ * Length of a term in words. A run of a script written without spaces
+ * counts as one word per two characters, however it was segmented, so a
+ * Chinese term is judged the same with or without Intl.Segmenter.
+ */
+function termLength(term: string): number {
+  let words = 0;
+  let run = 0;
+  const toks = tokenizeDetailed(term);
+  toks.forEach((t, i) => {
+    if (!t.nospace) {
+      words++;
+      return;
+    }
+    run += t.raw.length;
+    const next = toks[i + 1];
+    if (!next || !next.nospace || next.start !== t.end) {
+      words += Math.ceil(run / 2);
+      run = 0;
+    }
+  });
+  return words;
+}
+
 function locate(idx: TextIndex, raw: RawKeyword): Draft | null {
   const term = raw.term.replace(/\s+/g, " ").trim().replace(/^[-•*\s]+|[.,;:\s]+$/g, "");
-  if (!term || term.length > 60 || tokenize(term).length === 0 || tokenize(term).length > 6) return null;
+  if (!term || term.length > 60) return null;
+  const length = termLength(term);
+  if (length === 0 || length > 6) return null;
   if (GENERIC.has(term.toLowerCase())) return null;
+  const category = raw.category ?? "hard_skill";
   const variants = [...new Set((raw.variants ?? []).map((v) => v.replace(/\s+/g, " ").trim()).filter(Boolean))].filter(
     (v) => v.length <= 60 && phraseKey(v) !== phraseKey(term),
   );
   let chosen = term;
   let rest = variants;
-  let hit = findKeyword(idx, { term, variants });
+  let hit = findKeyword(idx, { term, variants, category });
   if (hit.count === 0) return null;
   if (hit.exactCount === 0) {
     // The posting uses another form: make the posting's own wording the term.
     for (const v of variants) {
-      const alt = findKeyword(idx, { term: v, variants: [term, ...variants.filter((x) => x !== v)] });
+      const alt = findKeyword(idx, { term: v, variants: [term, ...variants.filter((x) => x !== v)], category });
       if (alt.exactCount > 0) {
         chosen = v;
         rest = [term, ...variants.filter((x) => x !== v)];
@@ -78,7 +105,7 @@ function locate(idx: TextIndex, raw: RawKeyword): Draft | null {
   return {
     term: chosen,
     variants: rest,
-    category: raw.category ?? "hard_skill",
+    category,
     importance: raw.importance ?? "preferred",
     evidence: raw.evidence ?? "",
     count: hit.count,
@@ -109,7 +136,7 @@ export function finalizeKeywords(
     }
     if (RANK[d.importance] > RANK[same.importance]) same.importance = d.importance;
     if (!same.evidence) same.evidence = d.evidence;
-    const again = findKeyword(idx, { term: same.term, variants: same.variants });
+    const again = findKeyword(idx, { term: same.term, variants: same.variants, category: same.category });
     same.count = again.count;
     same.first = again.firstIndex;
   }

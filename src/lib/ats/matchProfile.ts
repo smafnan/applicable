@@ -5,6 +5,7 @@
  */
 import type { JobKeyword, KeywordMatch, MasterProfile } from "@/lib/types";
 import { findKeyword, indexText, snippetAround } from "./match";
+import { isNoSpaceChar, tokenize } from "./normalize";
 import { profileToPlainText } from "./text";
 
 export function matchProfileKeywords(profile: MasterProfile, keywords: JobKeyword[]): KeywordMatch[] {
@@ -28,16 +29,92 @@ const squash = (s: string) =>
     .trim()
     .toLowerCase();
 
-/** Is `quote` (ellipses allowed between fragments) really present in `text`? */
+/** At most this many fragments may be joined by an ellipsis. */
+const MAX_FRAGMENTS = 3;
+/** Lines longer than this are cut into sentences before fragments are looked up. */
+const SPAN_MAX = 300;
+
+/** A letter or digit of a spaced script: quotes must start and end on word boundaries. */
+function isWordChar(ch: string | undefined): boolean {
+  return !!ch && /[\p{L}\p{N}]/u.test(ch) && !isNoSpaceChar(ch);
+}
+function charBefore(s: string, i: number): string | undefined {
+  if (i <= 0) return undefined;
+  const c = s.charCodeAt(i - 1);
+  return c >= 0xdc00 && c <= 0xdfff && i >= 2 ? s.slice(i - 2, i) : s[i - 1];
+}
+function charAt(s: string, i: number): string | undefined {
+  const cp = s.codePointAt(i);
+  return cp === undefined ? undefined : String.fromCodePoint(cp);
+}
+function lastChar(s: string): string | undefined {
+  return charBefore(s, s.length);
+}
+
+/** First occurrence of `needle` in `hay` at or after `from` that starts and ends on a word boundary. */
+function findOnBoundary(hay: string, needle: string, from: number): number {
+  const startsWord = isWordChar(charAt(needle, 0));
+  const endsWord = isWordChar(lastChar(needle));
+  for (let at = hay.indexOf(needle, from); at !== -1; at = hay.indexOf(needle, at + 1)) {
+    if (startsWord && isWordChar(charBefore(hay, at))) continue;
+    if (endsWord && isWordChar(charAt(hay, at + needle.length))) continue;
+    return at;
+  }
+  return -1;
+}
+
+/**
+ * Sentence-sized spans of the profile: its lines, with a line that a PDF
+ * import wrapped mid-sentence joined to its continuation, and long lines
+ * cut into sentences.
+ */
+function quoteSpans(text: string): string[] {
+  const lines: string[] = [];
+  let open = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) {
+      open = false;
+      continue;
+    }
+    if (open && /^\p{Ll}/u.test(line)) lines[lines.length - 1] += " " + line;
+    else lines.push(line);
+    open = !/[.!?:;。！？]["')\]]*$/.test(line);
+  }
+  const spans: string[] = [];
+  for (const line of lines) {
+    const flat = squash(line);
+    if (flat.length <= SPAN_MAX) spans.push(flat);
+    else spans.push(...flat.split(/(?<=[.!?。！？]["')\]]*)\s+/));
+  }
+  return spans;
+}
+
+/**
+ * Is `quote` really present in `text`? Either one contiguous passage (on
+ * word boundaries), or at most three fragments joined by an ellipsis, each
+ * at least three words (or 15 characters) long, in order, inside one line
+ * or sentence of the text. Words picked from different lines do not count.
+ */
 export function isVerbatimQuote(quote: string, text: string): boolean {
-  const flat = squash(text);
   const parts = squash(quote)
-    .replace(/^["']+|["']+$/g, "")
-    .split("...")
-    .map((p) => p.replace(/^[\s"',.;:]+|[\s"',.;:]+$/g, ""))
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
+    .split(/\.{3,}/)
+    .map((p) => p.replace(/^[\s"'“”‘’,.;:()[\]]+|[\s"'“”‘’,.;:()[\]]+$/g, ""))
     .filter(Boolean);
   if (parts.length === 0 || parts.join(" ").length < 12) return false;
-  return parts.every((p) => flat.includes(p));
+  if (parts.length === 1) return findOnBoundary(squash(text), parts[0], 0) !== -1;
+  if (parts.length > MAX_FRAGMENTS) return false;
+  if (!parts.every((p) => tokenize(p).length >= 3 || p.length >= 15)) return false;
+  return quoteSpans(text).some((span) => {
+    let from = 0;
+    for (const p of parts) {
+      const at = findOnBoundary(span, p, from);
+      if (at === -1) return false;
+      from = at + p.length;
+    }
+    return true;
+  });
 }
 
 /**
