@@ -1,4 +1,4 @@
-/** Request bodies of the AI routes. The photo never leaves the browser's own data. */
+/** Request bodies of the AI routes. The photo is dropped here; contact details are removed before any prompt is built. */
 import { z } from "zod";
 import { SECTION_KINDS, generationOptionsSchema, jobAnalysisSchema, keywordMatchSchema, masterProfileSchema, resumeDocSchema } from "@/lib/types";
 

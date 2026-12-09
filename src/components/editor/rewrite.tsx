@@ -5,6 +5,24 @@ import { Check, Sparkles } from "lucide-react";
 import { Button, Chip, IconButton, Input, Popover, PopoverContent, PopoverTrigger, Spinner, toast } from "@/components/ui";
 import { ApiError, type RewriteRequest } from "@/lib/api-types";
 import { api, isAbort } from "@/lib/api-client";
+import { profileToPlainText, resumeToPlainText } from "@/lib/ats";
+import { withoutContacts } from "@/lib/privacy";
+import type { MasterProfile, ResumeDoc } from "@/lib/types";
+
+/** The server accepts at most 30,000 characters of facts. */
+const MAX_FACTS = 29_000;
+
+/**
+ * The facts a rewrite must stay within: the structured profile (or, without
+ * one, the CV itself) with no contact details and no raw imported CV text.
+ */
+export function rewriteFacts(profile: MasterProfile | null | undefined, resume: ResumeDoc): string {
+  const text = profile
+    ? profileToPlainText({ ...profile, rawText: "" })
+    : resumeToPlainText({ ...resume, contact: { ...resume.contact, fullName: "", email: "", phone: "", location: "", links: [], photo: undefined } });
+  const clean = withoutContacts(text).trim();
+  return clean.length > MAX_FACTS ? clean.slice(0, MAX_FACTS) : clean;
+}
 
 export interface RewriteCtx {
   jobTitle: string;

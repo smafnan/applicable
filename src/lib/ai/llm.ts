@@ -23,6 +23,8 @@ export interface LlmRequest<T> {
   maxTokens?: number;
   effort?: Effort;
   signal?: AbortSignal;
+  /** Upper bound for this call, retries included (ms). */
+  timeoutMs?: number;
 }
 
 export interface Llm {
@@ -59,14 +61,59 @@ function toContent(blocks: UserBlock[]) {
     });
 }
 
-interface Finished {
+/** The parts of a finished message this module reads. */
+export interface FinishedMessage {
   stop_reason: string | null;
-  parsed_output?: unknown;
   content: Array<{ type: string; text?: string }>;
 }
 
-export function createAnthropicLlm(opts: { apiKey: string; model: string }): Llm {
-  const client = new Anthropic({ apiKey: opts.apiKey, maxRetries: 2, timeout: 290_000 });
+function tryParse<T>(text: string, schema: z.ZodType<T>): { ok: true; value: T } | { ok: false; error: unknown } {
+  const trimmed = text.trim();
+  if (!trimmed) return { ok: false, error: new Error("empty answer") };
+  let value: unknown;
+  try {
+    value = JSON.parse(trimmed);
+  } catch (error) {
+    return { ok: false, error };
+  }
+  const checked = schema.safeParse(value);
+  return checked.success ? { ok: true, value: checked.data } : { ok: false, error: checked.error };
+}
+
+/**
+ * Reads a structured answer from a finished message. The stop reason is
+ * checked first: a refusal or a cut-off answer is reported as such, never as
+ * unreadable output. After a server-side fallback the text before the last
+ * `fallback` block is either continued or restarted by the fallback model, so
+ * both readings are tried.
+ */
+export function readStructuredMessage<T>(message: FinishedMessage, schema: z.ZodType<T>): T {
+  if (message.stop_reason === "refusal") {
+    throw new AiError("refused", "The AI declined this request. Check the pasted text for anything unusual and try again.");
+  }
+  if (message.stop_reason === "max_tokens" || message.stop_reason === "model_context_window_exceeded") {
+    throw new AiError("truncated", "The response was cut off because the input is very long. Shorten the job description or your profile and try again.");
+  }
+  const texts = (blocks: FinishedMessage["content"]) => blocks.filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
+  const lastFallback = message.content.map((b) => b.type).lastIndexOf("fallback");
+  const candidates = [texts(message.content)];
+  if (lastFallback >= 0) candidates.push(texts(message.content.slice(lastFallback + 1)));
+  let firstError: unknown;
+  for (const text of candidates) {
+    const result = tryParse(text, schema);
+    if (result.ok) return result.value;
+    firstError ??= result.error;
+  }
+  const shape = firstError instanceof SyntaxError || (firstError instanceof Error && firstError.message === "empty answer");
+  throw new AiError(
+    "internal",
+    shape ? "The AI returned an answer that could not be read. Please try again." : "The AI returned an answer in an unexpected shape. Please try again.",
+    { cause: firstError },
+  );
+}
+
+export function createAnthropicLlm(opts: { apiKey: string; model: string; fetch?: typeof fetch }): Llm {
+  const client = new Anthropic({ apiKey: opts.apiKey, maxRetries: 2, timeout: 290_000, ...(opts.fetch ? { fetch: opts.fetch } : {}) });
   // If the model declines a request for policy reasons, let the API retry on its
   // default substitute model rather than failing the step.
   const useFallbacks = process.env.APPLICABLE_DISABLE_FALLBACKS !== "1" && !opts.model.includes("haiku");
@@ -74,42 +121,27 @@ export function createAnthropicLlm(opts: { apiKey: string; model: string }): Llm
   return {
     model: opts.model,
     async generate<T>(req: LlmRequest<T>): Promise<T> {
+      // Only the schema goes to the API. Without the SDK's parse function the
+      // stream helper does not parse (and throw) before the stop reason is read.
+      const { type, schema } = zodOutputFormat(req.schema);
       const base = {
         model: opts.model,
-        max_tokens: req.maxTokens ?? 16000,
+        max_tokens: req.maxTokens ?? 32000,
         system: req.system,
         messages: [{ role: "user" as const, content: toContent(req.user) }],
         thinking: { type: "adaptive" as const },
-        output_config: { effort: req.effort ?? "medium", format: zodOutputFormat(req.schema) },
+        output_config: { effort: req.effort ?? "medium", format: { type, schema } },
       };
-      let message: Finished;
+      const options = { signal: req.signal, ...(req.timeoutMs ? { timeout: req.timeoutMs, maxRetries: req.timeoutMs < 120_000 ? 0 : 1 } : {}) };
+      let message: FinishedMessage;
       if (useFallbacks) {
-        const stream = client.beta.messages.stream({ ...base, betas: [FALLBACK_BETA], fallbacks: "default" }, { signal: req.signal });
-        message = (await stream.finalMessage()) as unknown as Finished;
+        const stream = client.beta.messages.stream({ ...base, betas: [FALLBACK_BETA], fallbacks: "default" }, options);
+        message = (await stream.finalMessage()) as unknown as FinishedMessage;
       } else {
-        const stream = client.messages.stream(base, { signal: req.signal });
-        message = (await stream.finalMessage()) as unknown as Finished;
+        const stream = client.messages.stream(base, options);
+        message = (await stream.finalMessage()) as unknown as FinishedMessage;
       }
-      if (message.stop_reason === "refusal") {
-        throw new AiError("refused", "The AI declined this request. Check the pasted text for anything unusual and try again.");
-      }
-      if (message.stop_reason === "max_tokens" || message.stop_reason === "model_context_window_exceeded") {
-        throw new AiError("truncated", "The response was cut off because the input is very long. Shorten the job description or your profile and try again.");
-      }
-      let value: unknown = message.parsed_output;
-      if (value === undefined || value === null) {
-        const text = message.content.filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
-        try {
-          value = JSON.parse(text);
-        } catch (cause) {
-          throw new AiError("internal", "The AI returned an answer that could not be read. Please try again.", { cause });
-        }
-      }
-      const checked = req.schema.safeParse(value);
-      if (!checked.success) {
-        throw new AiError("internal", "The AI returned an answer in an unexpected shape. Please try again.", { cause: checked.error });
-      }
-      return checked.data;
+      return readStructuredMessage(message, req.schema);
     },
   };
 }

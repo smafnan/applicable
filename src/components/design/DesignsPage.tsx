@@ -181,7 +181,7 @@ export function DesignsPage() {
             </span>
             <h2 className="text-display text-[1.5rem] leading-tight text-ink">Recreate a design from a sample</h2>
             <p className="text-sm leading-relaxed text-ink-muted">
-              Upload any CV whose look you like — a PDF or a screenshot. Applicable studies its layout, typography, colours and section styling, and builds a matching design. Only the look is copied, never the content.
+              Upload any CV whose look you like — a PDF or a screenshot. Applicable studies its layout, typography, colours and section styling, and builds a matching design. Only the look is copied, never the content. The file is sent to the AI as it is, so use a sample without personal details if you prefer.
             </p>
           </div>
           <div className="space-y-3">

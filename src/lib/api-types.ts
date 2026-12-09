@@ -152,6 +152,8 @@ export interface CoverLetterResponse {
   coverLetter: CoverLetter;
   /** Truthfulness flags for the letter (locations start with "Cover letter"). */
   integrity: IntegrityFlag[];
+  /** Notes for the candidate, e.g. that the AI fact-check did not finish. */
+  notes?: string[];
 }
 
 /* ---------------- POST /api/design/analyze (stream) ----------------

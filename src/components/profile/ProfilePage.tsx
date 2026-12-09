@@ -132,7 +132,7 @@ export function ProfilePage() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
             <p className="flex items-center gap-2 text-[0.8125rem] text-ink-muted">
               <ShieldCheck aria-hidden="true" className="size-4 text-matched" />
-              Stored in this browser only. Your email, phone and photo are never sent to the AI.
+              Stored in this browser only. Your email and phone number are removed before the text goes to the AI, and your photo is never sent. A scanned PDF has no text to clean, so its pages are sent as they are.
             </p>
             <Button variant="secondary" leadingIcon={<PencilLine aria-hidden="true" />} onClick={() => useAppStore.getState().setProfile({ ...emptyProfile(), updatedAt: new Date().toISOString() })}>
               Start from a blank profile

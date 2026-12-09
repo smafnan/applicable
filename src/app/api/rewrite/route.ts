@@ -4,4 +4,4 @@ import { rewriteRequest } from "@/lib/server/schemas";
 
 export const maxDuration = 120;
 
-export const POST = streamRoute(rewriteRequest, (ctx, input) => rewriteText(ctx, input));
+export const POST = streamRoute(rewriteRequest, (ctx, input) => rewriteText(ctx, input), maxDuration);

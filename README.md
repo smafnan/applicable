@@ -18,8 +18,10 @@ and export.
   content 20 — live, as you edit, with concrete suggestions.
 - **Never invents.** Employers, titles, dates, degrees and contact details are copied from
   your profile in code, not written by the model. Gap keywords are stripped from skills.
-  Every draft goes through a deterministic integrity check plus an AI audit, with one
-  revision round; anything still unverified is shown as a flag for you to fix or confirm.
+  Every CV and cover letter goes through a deterministic integrity check plus an AI
+  fact-check, with one revision round that is fact-checked again; anything still
+  unverified is shown as a flag for you to fix or confirm. If the AI fact-check cannot
+  finish, the result says so.
 - **Editing** — every section, bullet reordering, section order/visibility/headings, and
   one-tap AI rewrites that stay within your facts.
 - **Designs** — ten built-in designs, all adjustable (colour, fonts, spacing, layout), or
@@ -28,7 +30,10 @@ and export.
   single-column and ATS-safe), plain text, or copy to clipboard.
 
 Your profile and applications are stored in your browser (IndexedDB). Nothing is kept
-on the server. Your email, phone number and photo are never sent to the model.
+on the server. Email addresses and phone numbers are removed in code before any text
+reaches the model, and your photo is never sent. Two exceptions, also stated in the app:
+a scanned PDF CV (no text layer) is sent as page images so the model can read it, and a
+design sample is sent as the file you upload.
 
 ## Run it
 

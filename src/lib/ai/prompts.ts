@@ -56,7 +56,7 @@ export const PARSE_PROFILE_SYSTEM = `You convert a CV into structured data for a
 - Put each piece where it belongs. A role's bullet points go in bullets, one per item, without the bullet character. A prose paragraph under a role goes in description.
 - Dates: copy as written ("Mar 2021", "2019", "Present"). Leave empty when the CV gives none. Do not infer.
 - When one employer has several roles, make one experience entry per role and repeat the employer.
-- contact.headline: the professional title line near the name if the CV has one, otherwise empty. contact.links: LinkedIn, GitHub, portfolio and similar, each with a short label.
+- contact.headline: the professional title line near the name if the CV has one, otherwise empty. contact.links: LinkedIn, GitHub, portfolio and similar, each with a short label. Email addresses and phone numbers in the text were replaced with [email] and [phone] for privacy and are filled in separately: leave contact.email and contact.phone empty unless the attached pages show them.
 - skills: keep the CV's own groups and group names. If the skills are one flat list, use a single group named "Skills". One skill per item.
 - Sections that fit none of the standard ones (awards, publications, volunteering, interests, references) go in custom under the CV's own section title.
 - Keep the order of entries as in the CV.
@@ -169,6 +169,22 @@ Do not report wording changes that keep the meaning, reordering, omissions, styl
 
 severity: "high" when a reader would be misled about what the candidate has done or can do, "medium" for a stretch or ambiguity, "low" for trivial imprecision.
 text: the exact words from the tailored CV that are the problem, a phrase or one sentence copied character for character. location: where it is, for example "Summary" or "Work Experience › Acme Corp › bullet 2". fix: what the line should say instead, using only the record.
+
+Return an empty list when everything is supported. For a careful draft that is the expected result, so do not search for problems that are not there.
+
+${DATA_NOTE}`;
+
+export const LETTER_AUDIT_SYSTEM = `You are the fact-checker for a cover letter that another writer drafted for a job application. The candidate's verified record is the only source of truth about the candidate. Your job is to protect the candidate from sending a letter that claims something they cannot back up in an interview.
+
+Go through the letter sentence by sentence. For each statement about the candidate, find what in the record supports it. Report a finding when
+- a number, percentage, amount, team size, duration or frequency about the candidate is not in the record or differs from it (unverified_metric);
+- a tool, technology, method, certification or skill is attributed to the candidate that the record does not show (unsupported_skill);
+- a statement about the candidate's scope, responsibility, seniority, ownership, achievements or experience goes beyond the record: "led" where the record says "supported", an outcome the record does not state, two separate facts merged into a new claim, or more years of experience than <facts> gives (unsupported_claim).
+
+Statements about the employer, the role or the industry are fine when they come from <job>. Opinions, motivation and enthusiasm ("I would welcome the chance") are fine. Do not report wording, tone, style or omissions.
+
+severity: "high" when a reader would be misled about what the candidate has done or can do, "medium" for a stretch or ambiguity, "low" for trivial imprecision.
+text: the exact words from the letter that are the problem, a phrase or one sentence copied character for character. location: the paragraph, for example "Cover letter › paragraph 2". fix: what the sentence should say instead, using only the record.
 
 Return an empty list when everything is supported. For a careful draft that is the expected result, so do not search for problems that are not there.
 

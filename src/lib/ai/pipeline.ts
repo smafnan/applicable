@@ -48,10 +48,12 @@ import {
   type ResumeDoc,
   type SectionKey,
 } from "@/lib/types";
-import { AiError, type Llm, type UserBlock } from "./llm";
+import { isPlaceholder, redactContacts, withoutContacts } from "@/lib/privacy";
+import { AiError, type Llm, type LlmRequest, type UserBlock } from "./llm";
 import {
   ANALYZE_JOB_SYSTEM,
   AUDIT_SYSTEM,
+  LETTER_AUDIT_SYSTEM,
   MATCH_SYSTEM,
   PARSE_PROFILE_SYSTEM,
   REVISE_NOTE,
@@ -73,6 +75,35 @@ export interface StepContext {
   signal?: AbortSignal;
   progress?: (stage: string, message: string) => void;
   now?: Date;
+  /** Epoch ms by which the whole step must have answered (the route's time limit minus a margin). */
+  deadline?: number;
+  /** Clock used for the time budget; tests replace it. */
+  clock?: () => number;
+}
+
+/** Time kept back after the last model call to finish and send the result. */
+const RETURN_MARGIN_MS = 5_000;
+const MIN_CALL_MS = 15_000;
+
+const clockOf = (ctx: StepContext) => ctx.clock ?? Date.now;
+function timeLeft(ctx: StepContext): number {
+  return ctx.deadline === undefined ? Infinity : ctx.deadline - clockOf(ctx)() - RETURN_MARGIN_MS;
+}
+/** Whether an optional step that is expected to take `ms` still fits in the budget. */
+const hasTime = (ctx: StepContext, ms: number) => timeLeft(ctx) >= Math.max(ms, MIN_CALL_MS);
+
+/** One model call within the step's time budget. */
+async function ask<T>(ctx: StepContext, req: Omit<LlmRequest<T>, "signal" | "timeoutMs">): Promise<T> {
+  const left = timeLeft(ctx);
+  if (left < MIN_CALL_MS) throw new AiError("timeout", "The AI took too long to answer. Please try again.");
+  return ctx.llm.generate({ ...req, signal: ctx.signal, timeoutMs: Number.isFinite(left) ? Math.round(left) : undefined });
+}
+
+/** Runs a call and reports how long it took. */
+async function timed<T>(ctx: StepContext, run: () => Promise<T>): Promise<{ value: T; ms: number }> {
+  const start = clockOf(ctx)();
+  const value = await run();
+  return { value, ms: clockOf(ctx)() - start };
 }
 
 const MAX_JOB_CHARS = 40_000;
@@ -109,14 +140,13 @@ export async function analyzeJob(ctx: StepContext, input: { text: string; url?: 
     warnings.push("The posting is very long, so only the first part was analysed.");
   }
   say(ctx, "analyze", "Reading the job posting");
-  const out = await ctx.llm.generate({
+  const out = await ask(ctx, {
     step: "analyze-job",
     system: ANALYZE_JOB_SYSTEM,
     user: [{ type: "text", text: analyzeJobUser(text, input.url) }],
     schema: jobAnalysisOut,
     effort: "medium",
-    maxTokens: 12000,
-    signal: ctx.signal,
+    maxTokens: 32000,
   });
   say(ctx, "keywords", "Verifying keywords against the posting");
   const keywords = finalizeKeywords(out.keywords, text, { title: out.title });
@@ -156,25 +186,28 @@ export async function parseProfile(
     warnings.push("The CV is very long, so only the first part was imported.");
   }
   say(ctx, "parse", "Reading your CV");
-  const user: UserBlock[] = [{ type: "text", text: parseProfileUser(text, input.filename ?? "cv", !!input.pdfBase64) }];
+  // Email and phone are read here, in code, and never reach the model. (A
+  // scanned PDF has to be sent as pages; the screen says so before upload.)
+  const redacted = redactContacts(text);
+  const user: UserBlock[] = [{ type: "text", text: parseProfileUser(redacted.text, input.filename ?? "cv", !!input.pdfBase64) }];
   if (input.pdfBase64) user.push({ type: "pdf", base64: input.pdfBase64 });
-  const out = await ctx.llm.generate({
+  const out = await ask(ctx, {
     step: "parse-profile",
     system: PARSE_PROFILE_SYSTEM,
     user,
     schema: profileOut,
     effort: "medium",
-    maxTokens: 32000,
-    signal: ctx.signal,
+    maxTokens: 64000,
   });
+  const modelValue = (value: string) => (isPlaceholder(value) ? "" : value.trim());
   say(ctx, "structure", "Organising your experience");
   const profile: MasterProfile = {
     ...emptyProfile(),
     contact: {
       fullName: cleanLine(out.contact.fullName),
       headline: cleanLine(out.contact.headline),
-      email: out.contact.email.trim(),
-      phone: out.contact.phone.trim(),
+      email: redacted.emails[0] ?? modelValue(out.contact.email),
+      phone: redacted.phones[0] ?? modelValue(out.contact.phone),
       location: cleanLine(out.contact.location),
       links: out.contact.links.map((l) => ({ label: cleanLine(l.label), url: l.url.trim() })).filter((l) => l.url || l.label),
     },
@@ -225,22 +258,21 @@ export async function matchKeywords(ctx: StepContext, input: { profile: MasterPr
   const candidates = analysis.keywords.filter((k) => missing.has(k.id) && !LITERAL_ONLY.has(k.category));
   if (candidates.length === 0) return deterministic;
   say(ctx, "evidence", "Looking for evidence of the remaining requirements");
-  const out = await ctx.llm.generate({
+  const out = await ask(ctx, {
     step: "match-keywords",
     system: MATCH_SYSTEM,
     user: [
       {
         type: "text",
         text: matchUser(
-          profileToPlainText({ ...profile, rawText: "" }),
+          withoutContacts(profileToPlainText({ ...profile, rawText: "" })),
           candidates.map((k) => ({ keywordId: k.id, term: k.term, category: k.category, fromPosting: k.evidence })),
         ),
       },
     ],
     schema: matchOut,
     effort: "medium",
-    maxTokens: 8000,
-    signal: ctx.signal,
+    maxTokens: 24000,
   });
   const allowed = new Set(candidates.map((k) => k.id));
   const ai: KeywordMatch[] = out.matches
@@ -306,6 +338,9 @@ function profileForModel(profile: MasterProfile) {
   };
 }
 
+/** The profile as the model sees it: no contact details, no photo, no raw CV text. */
+const profileJson = (profile: MasterProfile) => withoutContacts(json(profileForModel(profile)));
+
 function jobBrief(analysis: JobAnalysis) {
   return {
     title: analysis.title,
@@ -358,7 +393,7 @@ function tailorUser(req: TailorRequest, now: Date): string {
   return [
     `<job>\n${json(jobBrief(req.analysis))}\n</job>`,
     `<keywords>\n${json(keywordBrief(req.analysis.keywords, req.matches))}\n</keywords>`,
-    fence("candidate_profile", json(profileForModel(req.profile))),
+    fence("candidate_profile", profileJson(req.profile)),
     factsBlock(req.profile, now),
     focus ? `${fence("candidate_request", focus)}\nThe candidate asks for this emphasis. Follow it where it does not conflict with rule 1.` : "",
     "Tailor the CV for this job.",
@@ -476,8 +511,25 @@ export function resumeForReview(resume: ResumeDoc): string {
     if (p.technologies.length) lines.push(`${base} › technologies: ${p.technologies.join(", ")}`);
   }
   for (const g of resume.skills) lines.push(`Skills › ${g.name || "Skills"}: ${g.skills.join(", ")}`);
-  for (const e of resume.education) e.details.forEach((d, i) => lines.push(`Education › ${e.institution || e.degree} › detail ${i + 1}: ${d}`));
+  for (const e of resume.education) e.details.forEach((d, i) => lines.push(`Education › ${e.institution || e.degree || "entry"} › detail ${i + 1}: ${d}`));
+  for (const s of resume.custom) {
+    if (resume.hiddenSections.includes(`custom:${s.id}`)) continue;
+    for (const item of s.items) {
+      const base = `${s.title || "Section"} › ${item.heading || "item"}`;
+      if (item.subheading || item.date) lines.push(`${base} (${[item.subheading, item.date].filter(Boolean).join(", ")})`);
+      item.bullets.forEach((b, i) => lines.push(`${base} › bullet ${i + 1}: ${b}`));
+    }
+  }
   return lines.join("\n");
+}
+
+/** The letter as labelled lines, using the same location names as its integrity flags. */
+export function letterForReview(letter: CoverLetter): string {
+  return letter.paragraphs
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p, i) => `Cover letter › paragraph ${i + 1}: ${p}`)
+    .join("\n");
 }
 
 function aiFlagId(text: string): string {
@@ -489,6 +541,12 @@ function aiFlagId(text: string): string {
   return `flag_ai_${(h >>> 0).toString(36)}`;
 }
 
+/** Location labels compared loosely: case, spacing and the separator character do not matter. */
+const sameLocation = (a: string, b: string) => {
+  const norm = (s: string) => squash(s).replace(/\s*(?:›|»|>|\/|\||:)\s*/g, "›");
+  return norm(a) === norm(b);
+};
+
 function auditFlags(issues: AuditOut["issues"], reviewText: string, existing: IntegrityFlag[]): IntegrityFlag[] {
   const flat = squash(reviewText);
   const out: IntegrityFlag[] = [];
@@ -496,7 +554,9 @@ function auditFlags(issues: AuditOut["issues"], reviewText: string, existing: In
     const text = issue.text.trim();
     // An issue must point at words that are really in the draft.
     if (text.length < 2 || !flat.includes(squash(text))) continue;
-    if (existing.some((f) => squash(text).includes(squash(f.text)) && f.type === issue.type)) continue;
+    // Skip it only when the rule engine already flags the same words on the same line.
+    if (existing.some((f) => f.type === issue.type && sameLocation(f.location, issue.location) && squash(f.text).includes(squash(text)))) continue;
+    if (out.some((f) => f.type === issue.type && squash(f.text) === squash(text))) continue;
     out.push({
       id: aiFlagId(`${issue.type}|${text}`),
       severity: issue.severity,
@@ -557,6 +617,44 @@ function reviewFindings(req: TailorRequest, ev: Evaluated, audit: IntegrityFlag[
 }
 
 const highCount = (flags: IntegrityFlag[]) => flags.filter((f) => f.severity === "high").length;
+const seriousCount = (flags: IntegrityFlag[]) => flags.filter((f) => f.severity !== "low").length;
+
+const AUDIT_INCOMPLETE_NOTE =
+  "The AI fact-check did not finish, so only the automatic checks of numbers, dates and skills ran. Read the CV against your profile before sending it, or regenerate it.";
+
+/** Estimate for an audit call before one has been timed. */
+const AUDIT_ESTIMATE_MS = 60_000;
+
+function auditCvUser(req: TailorRequest, now: Date, reviewText: string): string {
+  return [
+    fence("candidate_record", profileJson(req.profile)),
+    factsBlock(req.profile, now),
+    `<supported_keywords>\n${json(keywordBrief(req.analysis.keywords, req.matches).use)}\n</supported_keywords>`,
+    fence("tailored_cv", reviewText),
+    "Check the tailored CV against the record.",
+  ].join("\n\n");
+}
+
+/**
+ * The AI fact-check of one CV version. Returns null when it could not run
+ * (failure or no time left); a failed check is tried once more when there is time.
+ */
+async function auditResume(ctx: StepContext, req: TailorRequest, now: Date, ev: Evaluated, estimateMs: number): Promise<{ flags: IntegrityFlag[]; ms: number } | null> {
+  const reviewText = resumeForReview(ev.resume);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!hasTime(ctx, attempt === 0 ? Math.min(estimateMs, 30_000) : estimateMs)) return null;
+    try {
+      const { value, ms } = await timed(ctx, () =>
+        ask(ctx, { step: "tailor-audit", system: AUDIT_SYSTEM, user: [{ type: "text", text: auditCvUser(req, now, reviewText) }], schema: auditOut, effort: "medium", maxTokens: 32000 }),
+      );
+      return { flags: auditFlags(value.issues, reviewText, ev.flags), ms };
+    } catch (err) {
+      // The deterministic checks still stand; only a cancelled request stops the run.
+      if (ctx.signal?.aborted) throw err;
+    }
+  }
+  return null;
+}
 
 export async function tailorResume(ctx: StepContext, req: TailorRequest): Promise<TailorResponse> {
   const now = ctx.now ?? new Date();
@@ -564,44 +662,22 @@ export async function tailorResume(ctx: StepContext, req: TailorRequest): Promis
   const user = tailorUser(req, now);
 
   say(ctx, "draft", "Drafting your tailored CV");
-  const draft = await ctx.llm.generate({ step: "tailor-draft", system, user: [{ type: "text", text: user }], schema: tailorOut, effort: "high", maxTokens: 32000, signal: ctx.signal });
+  const drafted = await timed(ctx, () => ask(ctx, { step: "tailor-draft", system, user: [{ type: "text", text: user }], schema: tailorOut, effort: "high", maxTokens: 64000 }));
+  const draft = drafted.value;
   let best = evaluate(req, draft, now);
 
   say(ctx, "audit", "Fact-checking every line against your profile");
-  const reviewText = resumeForReview(best.resume);
-  let audit: IntegrityFlag[] = [];
-  try {
-    const result = await ctx.llm.generate({
-      step: "tailor-audit",
-      system: AUDIT_SYSTEM,
-      user: [
-        {
-          type: "text",
-          text: [
-            fence("candidate_record", json(profileForModel(req.profile))),
-            factsBlock(req.profile, now),
-            `<supported_keywords>\n${json(keywordBrief(req.analysis.keywords, req.matches).use)}\n</supported_keywords>`,
-            fence("tailored_cv", reviewText),
-            "Check the tailored CV against the record.",
-          ].join("\n\n"),
-        },
-      ],
-      schema: auditOut,
-      effort: "medium",
-      maxTokens: 12000,
-      signal: ctx.signal,
-    });
-    audit = auditFlags(result.issues, reviewText, best.flags);
-  } catch (err) {
-    // The deterministic checks still stand; only a cancelled request stops the run.
-    if (ctx.signal?.aborted) throw err;
-  }
+  const audited = await auditResume(ctx, req, now, best, AUDIT_ESTIMATE_MS);
+  let audit = audited?.flags ?? [];
+  let auditComplete = audited !== null;
+  const auditMs = audited?.ms ?? AUDIT_ESTIMATE_MS;
 
   const review = reviewFindings(req, best, audit);
-  if (review.serious) {
+  // A revision is a full second draft; it only runs when it can also be fact-checked in time.
+  if (review.serious && hasTime(ctx, drafted.ms * 1.2 + auditMs + 10_000)) {
     say(ctx, "revise", "Correcting the draft and strengthening keyword coverage");
     try {
-      const revised = await ctx.llm.generate({
+      const revised = await ask(ctx, {
         step: "tailor-revise",
         system,
         user: [
@@ -612,17 +688,23 @@ export async function tailorResume(ctx: StepContext, req: TailorRequest): Promis
         ],
         schema: tailorOut,
         effort: "high",
-        maxTokens: 32000,
-        signal: ctx.signal,
+        maxTokens: 64000,
       });
       const next = evaluate(req, revised, now);
-      const nextText = squash(resumeForReview(next.resume));
-      const stillThere = audit.filter((f) => nextText.includes(squash(f.text)));
+      say(ctx, "audit", "Fact-checking the corrected CV");
+      const reaudit = await auditResume(ctx, req, now, next, auditMs * 1.2);
+      const nextAudit = reaudit?.flags ?? [];
       const before = highCount(best.flags) + highCount(audit);
-      const after = highCount(next.flags) + highCount(stillThere);
-      if (after < before || (after === before && next.report.score >= best.report.score)) {
+      const after = highCount(next.flags) + highCount(nextAudit);
+      const beforeAll = seriousCount(best.flags) + seriousCount(audit);
+      const afterAll = seriousCount(next.flags) + seriousCount(nextAudit);
+      const better = after < before || (after === before && (afterAll < beforeAll || (afterAll === beforeAll && next.report.score >= best.report.score)));
+      // A revision that could not be fact-checked itself is not allowed to
+      // replace a draft whose fact-check found problems: those would be lost.
+      if (better && (reaudit !== null || seriousCount(audit) === 0)) {
         best = next;
-        audit = stillThere;
+        audit = nextAudit;
+        auditComplete = reaudit !== null;
       }
     } catch (err) {
       if (ctx.signal?.aborted) throw err;
@@ -633,7 +715,8 @@ export async function tailorResume(ctx: StepContext, req: TailorRequest): Promis
   const notes = [...best.notes];
   const open = [...best.flags, ...audit].filter((f) => f.severity !== "low").length;
   if (open > 0) notes.push(`${open} line${open === 1 ? "" : "s"} could not be fully verified against your profile. Review the flagged items before sending.`);
-  return { resume: best.resume, integrity: [...best.flags, ...audit], notes: [...new Set(notes)].slice(0, 8) };
+  const ordered = [...(auditComplete ? [] : [AUDIT_INCOMPLETE_NOTE]), ...new Set(notes)];
+  return { resume: best.resume, integrity: [...best.flags, ...audit], notes: ordered.slice(0, 8) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -690,6 +773,9 @@ function letterProblems(letter: CoverLetter, req: CoverLetterRequest, flags: Int
   return problems;
 }
 
+const LETTER_AUDIT_INCOMPLETE_NOTE =
+  "The AI fact-check of the cover letter did not finish, so only the automatic checks ran. Read the letter against your profile before sending it.";
+
 export async function writeCoverLetter(ctx: StepContext, req: CoverLetterRequest): Promise<CoverLetterResponse> {
   const now = ctx.now ?? new Date();
   const system = coverSystem(req.options, req.analysis);
@@ -697,8 +783,8 @@ export async function writeCoverLetter(ctx: StepContext, req: CoverLetterRequest
   const user = [
     `<job>\n${json(jobBrief(req.analysis))}\n</job>`,
     `<keywords>\n${json(keywordBrief(req.analysis.keywords, req.matches))}\n</keywords>`,
-    fence("tailored_cv", resumeForReview(req.resume)),
-    fence("candidate_profile", json(profileForModel(req.profile))),
+    fence("tailored_cv", withoutContacts(resumeForReview(req.resume))),
+    fence("candidate_profile", profileJson(req.profile)),
     factsBlock(req.profile, now),
     focus ? `${fence("candidate_request", focus)}\nThe candidate asks for this emphasis. Follow it where it does not conflict with the facts.` : "",
     "Write the cover letter.",
@@ -706,18 +792,64 @@ export async function writeCoverLetter(ctx: StepContext, req: CoverLetterRequest
     .filter(Boolean)
     .join("\n\n");
   const check = (letter: CoverLetter) =>
-    checkCoverLetterIntegrity(letter, req.profile, { keywords: req.analysis.keywords, matches: req.matches, currentYear: now.getFullYear() });
+    checkCoverLetterIntegrity(letter, req.profile, {
+      keywords: req.analysis.keywords,
+      matches: req.matches,
+      currentYear: now.getFullYear(),
+    });
+
+  /** The AI fact-check of one letter version, or null when it could not run. */
+  const auditLetter = async (letter: CoverLetter, existing: IntegrityFlag[], estimateMs: number) => {
+    const reviewText = letterForReview(letter);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!hasTime(ctx, attempt === 0 ? Math.min(estimateMs, 30_000) : estimateMs)) return null;
+      try {
+        const { value, ms } = await timed(ctx, () =>
+          ask(ctx, {
+            step: "cover-audit",
+            system: LETTER_AUDIT_SYSTEM,
+            user: [
+              {
+                type: "text",
+                text: [
+                  `<job>\n${json(jobBrief(req.analysis))}\n</job>`,
+                  fence("candidate_record", profileJson(req.profile)),
+                  factsBlock(req.profile, now),
+                  fence("cover_letter", reviewText),
+                  "Check the cover letter against the record.",
+                ].join("\n\n"),
+              },
+            ],
+            schema: auditOut,
+            effort: "medium",
+            maxTokens: 24000,
+          }),
+        );
+        return { flags: auditFlags(value.issues, reviewText, existing), ms };
+      } catch (err) {
+        if (ctx.signal?.aborted) throw err;
+      }
+    }
+    return null;
+  };
 
   say(ctx, "letter", "Writing your cover letter");
-  const draft = await ctx.llm.generate({ step: "cover-draft", system, user: [{ type: "text", text: user }], schema: coverOut, effort: "high", maxTokens: 8000, signal: ctx.signal });
+  const drafted = await timed(ctx, () => ask(ctx, { step: "cover-draft", system, user: [{ type: "text", text: user }], schema: coverOut, effort: "high", maxTokens: 32000 }));
+  const draft = drafted.value;
   let letter = buildLetter(draft, req, now);
   let flags = check(letter);
-  let problems = letterProblems(letter, req, flags);
 
-  if (problems.length > 0) {
+  say(ctx, "letter-audit", "Fact-checking the letter against your profile");
+  const audited = await auditLetter(letter, flags, AUDIT_ESTIMATE_MS);
+  let aiFlags = audited?.flags ?? [];
+  let auditComplete = audited !== null;
+  const auditMs = audited?.ms ?? AUDIT_ESTIMATE_MS;
+  let problems = letterProblems(letter, req, [...flags, ...aiFlags]);
+
+  if (problems.length > 0 && hasTime(ctx, drafted.ms * 1.2 + auditMs + 10_000)) {
     say(ctx, "letter-revise", "Checking facts and tightening the letter");
     try {
-      const revised = await ctx.llm.generate({
+      const revised = await ask(ctx, {
         step: "cover-revise",
         system,
         user: [
@@ -728,22 +860,31 @@ export async function writeCoverLetter(ctx: StepContext, req: CoverLetterRequest
         ],
         schema: coverOut,
         effort: "medium",
-        maxTokens: 8000,
-        signal: ctx.signal,
+        maxTokens: 32000,
       });
       const next = buildLetter(revised, req, now);
       const nextFlags = check(next);
-      const nextProblems = letterProblems(next, req, nextFlags);
-      if (highCount(nextFlags) < highCount(flags) || (highCount(nextFlags) === highCount(flags) && nextProblems.length <= problems.length)) {
+      say(ctx, "letter-audit", "Fact-checking the corrected letter");
+      const reaudit = await auditLetter(next, nextFlags, auditMs * 1.2);
+      const nextAi = reaudit?.flags ?? [];
+      const nextProblems = letterProblems(next, req, [...nextFlags, ...nextAi]);
+      const before = highCount(flags) + highCount(aiFlags);
+      const after = highCount(nextFlags) + highCount(nextAi);
+      const better = after < before || (after === before && nextProblems.length <= problems.length);
+      // A revision that could not be fact-checked itself is not allowed to
+      // replace a draft whose fact-check found problems: those would be lost.
+      if (better && (reaudit !== null || seriousCount(aiFlags) === 0)) {
         letter = next;
         flags = nextFlags;
+        aiFlags = nextAi;
+        auditComplete = reaudit !== null;
         problems = nextProblems;
       }
     } catch (err) {
       if (ctx.signal?.aborted) throw err;
     }
   }
-  return { coverLetter: letter, integrity: flags };
+  return { coverLetter: letter, integrity: [...flags, ...aiFlags], notes: auditComplete ? [] : [LETTER_AUDIT_INCOMPLETE_NOTE] };
 }
 
 /* ------------------------------------------------------------------ */
@@ -751,22 +892,23 @@ export async function writeCoverLetter(ctx: StepContext, req: CoverLetterRequest
 /* ------------------------------------------------------------------ */
 
 export async function rewriteText(ctx: StepContext, req: RewriteRequest): Promise<RewriteResponse> {
-  const text = req.text.trim();
+  const text = withoutContacts(req.text.trim());
   if (!text) throw new AiError("bad_request", "There is no text to rewrite.");
+  const facts = withoutContacts(req.factsContext.trim());
   say(ctx, "rewrite", "Rewriting");
   const user = [
     fence("original", text, `kind="${req.kind}"`),
     fence("instruction", req.instruction.trim() || "Make it stronger and clearer for this job."),
     req.jobTitle ? `<job_title>${cleanLine(req.jobTitle)}</job_title>` : "",
     req.keywords.length ? `<keywords>\n${json(req.keywords.slice(0, 20))}\n</keywords>` : "",
-    fence("facts", req.factsContext.trim() || text),
+    fence("facts", facts || text),
     req.language ? `Write in the language with code "${req.language}".` : "Write in the language of the original.",
     "Return three alternatives.",
   ]
     .filter(Boolean)
     .join("\n\n");
-  const out = await ctx.llm.generate({ step: "rewrite", system: REWRITE_SYSTEM, user: [{ type: "text", text: user }], schema: rewriteOut, effort: "low", maxTokens: 3000, signal: ctx.signal });
-  const known = new Set(extractNumbers(`${text}\n${req.factsContext}`).map((n) => `${n.kind}:${n.value}`));
+  const out = await ask(ctx, { step: "rewrite", system: REWRITE_SYSTEM, user: [{ type: "text", text: user }], schema: rewriteOut, effort: "low", maxTokens: 16000 });
+  const known = new Set(extractNumbers(`${text}\n${facts}`).map((n) => `${n.kind}:${n.value}`));
   const clean = (value: string) => (req.kind === "paragraph" || req.kind === "summary" ? value.replace(/\s+/g, " ").trim() : cleanLine(value));
   const options = [...new Set(out.options.map(clean).filter(Boolean))]
     .filter((o) => squash(o) !== squash(text))
@@ -793,7 +935,7 @@ export async function analyzeDesign(
     input.mediaType === "application/pdf" ? { type: "pdf", base64: input.base64 } : { type: "image", mediaType: input.mediaType, base64: input.base64 },
     { type: "text", text: `The attached file is a sample CV whose design should be reproduced.${hints}\n\nDescribe its design as the specification.` },
   ];
-  const out = await ctx.llm.generate({ step: "analyze-design", system: designSystem(), user, schema: designOut, effort: "high", maxTokens: 8000, signal: ctx.signal });
+  const out = await ask(ctx, { step: "analyze-design", system: designSystem(), user, schema: designOut, effort: "high", maxTokens: 32000 });
   say(ctx, "build", "Building the design");
 
   const sidebar = out.layout !== "single";
