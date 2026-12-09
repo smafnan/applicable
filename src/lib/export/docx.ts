@@ -23,6 +23,7 @@ import { dateRange } from "@/lib/ats/text";
 import { FONTS, isFontId } from "@/lib/design/fonts";
 import type { DesignSpec } from "@/lib/design/spec";
 import { customIdOf, sectionTitle, visibleSections } from "@/lib/resume";
+import { linkHref } from "./links";
 import type { ContactInfo, CoverLetter, ResumeDoc, SectionKey } from "@/lib/types";
 
 const MM_TO_TWIP = 56.693;
@@ -71,9 +72,10 @@ function para(children: ParagraphChild[], opts: Partial<IParagraphOptions> = {})
   return new Paragraph({ children, ...opts });
 }
 
+/** A hyperlink for a real web or email address; anything else is plain text. */
 function link(c: Ctx, text: string, url: string): ParagraphChild {
-  const href = /^(https?:|mailto:|tel:)/i.test(url) ? url : `https://${url}`;
-  return new ExternalHyperlink({ link: href, children: [run(c, text, { color: c.text })] });
+  const href = linkHref(url);
+  return href ? new ExternalHyperlink({ link: href, children: [run(c, text, { color: c.text })] }) : run(c, text);
 }
 
 function contactChildren(c: Ctx, contact: ContactInfo): ParagraphChild[] {

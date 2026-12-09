@@ -11,6 +11,7 @@ import { PagedDocument, usePrintDocument } from "@/components/document/PagedDocu
 import { ResumeDocument } from "@/components/document/ResumeDocument";
 import { ContentEditor, type SectionLayout } from "@/components/editor/ContentEditor";
 import { RewriteProvider, rewriteFacts, type RewriteCtx } from "@/components/editor/rewrite";
+import { fullSectionOrder, syncCustomSections, withFullSectionOrder } from "@/components/editor/section-order";
 import {
   Button,
   Callout,
@@ -55,11 +56,13 @@ import { PRESET_DESIGNS, isPresetId, resolveDesign } from "@/lib/design/presets"
 import type { DesignSpec } from "@/lib/design/spec";
 import { buildCoverLetterDocx, buildResumeDocx } from "@/lib/export/docx";
 import { copyText, downloadBlob, downloadText } from "@/lib/export/download";
-import { generateDocuments, isLetterFlag, mergeIntegrity } from "@/lib/generate";
+import { applyRegenerated, generateDocuments, isLetterFlag } from "@/lib/generate";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
-import { defaultSectionOrder, documentFileStem, isProfileUsable, newId } from "@/lib/resume";
+import { cn } from "@/lib/utils";
+import { documentFileStem, isProfileUsable, newId } from "@/lib/resume";
 import { useAppStore, useApplication, useHydrated, useStorageStatus } from "@/lib/store";
 import { APPLICATION_STATUSES, type Application, type ApplicationStatus, type CoverLetter, type GenerationOptions, type IntegrityFlag, type JobKeyword, type ResumeDoc, type SectionKey } from "@/lib/types";
+import { dismissFlag as withDismissed, uniqueFlags, withoutDismissed } from "./flags";
 import { CoverLetterEditor, LetterInsights, NoLetter } from "./LetterPanels";
 import { OptionsForm } from "./options";
 import { ScorePanel } from "./ScorePanel";
@@ -76,7 +79,6 @@ export const STATUS_LABEL: Record<ApplicationStatus, string> = {
   rejected: "Closed",
 };
 
-const flagKey = (f: IntegrityFlag) => `${f.type}|${f.text.trim().toLowerCase()}`;
 const squash = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
 export function WorkspaceSkeleton() {
@@ -141,12 +143,16 @@ function WorkspaceInner({ app }: { app: Application }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmSkill, setConfirmSkill] = useState<JobKeyword | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  /** The documents a running "Regenerate" will replace. Their editors are locked until it ends. */
+  const [busyParts, setBusyParts] = useState<{ resume: boolean; letter: boolean } | null>(null);
   const abort = useRef<AbortController | null>(null);
   const { print, portal } = usePrintDocument();
 
   const update = useCallback((fn: (a: Application) => Application) => useAppStore.getState().updateApplication(id, fn), [id]);
   const design = useMemo(() => resolveDesign(app.designId, customDesigns, pageSize), [app.designId, customDesigns, pageSize]);
-  const resume = app.resume;
+  // What the editor lists is what the preview, exports and score show, even for
+  // a CV saved with a custom section missing from its section order.
+  const resume = useMemo(() => withFullSectionOrder(app.resume), [app.resume]);
   const letter = app.coverLetter;
   const deferredResume = useDeferredValue(resume);
   const deferredLetter = useDeferredValue(letter);
@@ -156,21 +162,18 @@ function WorkspaceInner({ app }: { app: Application }) {
 
   /* ---------------- accuracy flags: live deterministic + stored AI ---------------- */
   const { cvFlags, letterFlags } = useMemo(() => {
-    const dismissed = new Set(app.integrity.filter((f) => f.dismissed).map(flagKey));
     const cvText = squash(resumeToPlainText(deferredResume));
     const letterText = deferredLetter ? squash(coverLetterToPlainText(deferredLetter, deferredResume.contact)) : "";
     const storedAi = app.integrity.filter((f) => f.source === "ai" && !f.dismissed);
-    const live = (flags: IntegrityFlag[]) => flags.filter((f) => !dismissed.has(flagKey(f)));
+    const live = (flags: IntegrityFlag[]) => withoutDismissed(flags, app.integrity);
     const still = (flags: IntegrityFlag[], text: string) => flags.filter((f) => f.text.trim() && text.includes(squash(f.text)));
     const opts = { keywords, matches: app.matches };
     const cv = [...(profile ? live(checkIntegrity(deferredResume, profile, opts)) : []), ...still(storedAi.filter((f) => !isLetterFlag(f)), cvText)];
     const lt = deferredLetter ? [...(profile ? live(checkCoverLetterIntegrity(deferredLetter, profile, opts)) : []), ...still(storedAi.filter(isLetterFlag), letterText)] : [];
-    const unique = (flags: IntegrityFlag[]) => flags.filter((f, i) => flags.findIndex((g) => flagKey(g) === flagKey(f)) === i);
-    return { cvFlags: unique(cv), letterFlags: unique(lt) };
+    return { cvFlags: uniqueFlags(cv), letterFlags: uniqueFlags(lt) };
   }, [app.integrity, app.matches, deferredResume, deferredLetter, keywords, profile]);
 
-  const dismissFlag = (flag: IntegrityFlag) =>
-    update((a) => ({ ...a, integrity: [...a.integrity.filter((f) => flagKey(f) !== flagKey(flag)), { ...flag, dismissed: true }] }));
+  const dismissFlag = (flag: IntegrityFlag) => update((a) => ({ ...a, integrity: withDismissed(a.integrity, flag) }));
 
   /* ---------------- AI rewrite context ---------------- */
   const rewriteCtx = useMemo<RewriteCtx>(() => {
@@ -188,15 +191,11 @@ function WorkspaceInner({ app }: { app: Application }) {
   }, [keywords, app.matches, app.analysis.title, app.analysis.language, report.coverage, profile]);
 
   /* ---------------- editing ---------------- */
-  const setResume = useCallback((fn: (r: ResumeDoc) => ResumeDoc) => update((a) => ({ ...a, resume: fn(a.resume) })), [update]);
+  // Adding or deleting a custom section also updates the section order, which is what the outputs follow.
+  const setResume = useCallback((fn: (r: ResumeDoc) => ResumeDoc) => update((a) => ({ ...a, resume: syncCustomSections(a.resume, fn(a.resume)) })), [update]);
   const setLetter = useCallback((fn: (l: CoverLetter) => CoverLetter) => update((a) => (a.coverLetter ? { ...a, coverLetter: fn(a.coverLetter) } : a)), [update]);
 
-  const order = useMemo<SectionKey[]>(() => {
-    const all = defaultSectionOrder(resume);
-    const valid = new Set<SectionKey>(all);
-    const kept = resume.sectionOrder.filter((k, i, arr) => valid.has(k) && arr.indexOf(k) === i);
-    return [...kept, ...all.filter((k) => !kept.includes(k))];
-  }, [resume]);
+  const order = useMemo<SectionKey[]>(() => fullSectionOrder(resume), [resume]);
 
   const layout: SectionLayout = {
     order,
@@ -256,7 +255,11 @@ function WorkspaceInner({ app }: { app: Application }) {
     abort.current?.abort();
     const controller = new AbortController();
     abort.current = controller;
+    // The editors of the documents being rewritten are locked until this ends (see `locked`),
+    // so nothing typed meanwhile can be replaced by the new draft.
+    const start = { resume: app.resume, coverLetter: app.coverLetter };
     setBusy(parts.resume ? "Tailoring your CV…" : "Writing your cover letter…");
+    setBusyParts(parts);
     try {
       const result = await generateDocuments({
         profile,
@@ -265,23 +268,30 @@ function WorkspaceInner({ app }: { app: Application }) {
         options,
         design,
         parts,
-        resume: app.resume,
+        resume,
         signal: controller.signal,
         onProgress: (_step, stage, message) => {
           if (stage !== "heartbeat" && message) setBusy(message);
         },
       });
-      update((a) => ({
-        ...a,
-        options,
-        resume: result.resume ?? a.resume,
-        coverLetter: result.coverLetter ?? a.coverLetter,
-        integrity: mergeIntegrity(a.integrity, result.integrity, { resume: !!result.resume, letter: !!result.coverLetter }),
-        notes: result.notes.length ? result.notes.join("\n") : a.notes,
-      }));
+      // A document changed anyway (e.g. in another tab) is kept, not overwritten.
+      let kept: Array<"resume" | "letter"> = [];
+      update((a) => {
+        const next = applyRegenerated(a, result, start, options);
+        kept = next.kept;
+        return next.app;
+      });
+      const newResumeSaved = !!result.resume && !kept.includes("resume");
+      if (kept.length) {
+        const what = kept.length === 2 ? "CV and cover letter" : kept[0] === "resume" ? "CV" : "cover letter";
+        toast.warning(`The new ${what} ${kept.length === 2 ? "were" : "was"} not applied`, {
+          description: `The ${what} changed while ${kept.length === 2 ? "they were" : "it was"} being rewritten, so the changed version was kept. Use Regenerate to try again.`,
+          duration: 12_000,
+        });
+      }
       if (result.letterError) {
-        toast.error("The cover letter could not be written", { description: `${result.letterError.message} The new CV is saved; the previous letter was kept.`, duration: 12_000 });
-      } else {
+        toast.error("The cover letter could not be written", { description: `${result.letterError.message} ${newResumeSaved ? "The new CV is saved; the previous letter was kept." : "The previous letter was kept."}`, duration: 12_000 });
+      } else if (!kept.length) {
         toast.success(parts.resume && parts.letter ? "CV and cover letter rewritten" : parts.resume ? "CV rewritten" : "Cover letter ready");
       }
       if (!parts.resume && parts.letter) setDoc("letter");
@@ -291,6 +301,7 @@ function WorkspaceInner({ app }: { app: Application }) {
       if (abort.current === controller) {
         abort.current = null;
         setBusy(null);
+        setBusyParts(null);
       }
     }
   };
@@ -321,6 +332,8 @@ function WorkspaceInner({ app }: { app: Application }) {
   };
 
   const showLetterEmpty = doc === "letter" && !letter;
+  /** The document in the left panel is being regenerated: editing it now would be lost, so it is paused. */
+  const locked = !!busyParts && (doc === "cv" ? busyParts.resume : busyParts.letter && !!letter);
   const leftView: "edit" | "score" = view === "score" ? "score" : "edit";
   const showPreview = isDesktop || view === "preview";
   const showLeft = isDesktop || view !== "preview";
@@ -486,19 +499,35 @@ function WorkspaceInner({ app }: { app: Application }) {
                 />
               </div>
               <div className="p-4 lg:p-6">
-                {doc === "cv" ? (
-                  leftView === "edit" ? (
-                    <ContentEditor value={resume} onChange={setResume} layout={layout} initialOpen="summary" />
+                {locked ? (
+                  <Callout
+                    variant="info"
+                    title={`Editing is paused while the ${doc === "cv" ? "CV" : "cover letter"} is rewritten`}
+                    className="mb-4"
+                    action={
+                      <Button variant="secondary" size="sm" onClick={() => abort.current?.abort()}>
+                        Cancel rewrite
+                      </Button>
+                    }
+                  >
+                    The new draft replaces this one, so changes made now would be lost. Cancel the rewrite to keep this version and edit it.
+                  </Callout>
+                ) : null}
+                <div inert={locked || undefined} aria-busy={locked || undefined} className={cn("transition-opacity", locked && "opacity-60")}>
+                  {doc === "cv" ? (
+                    leftView === "edit" ? (
+                      <ContentEditor value={resume} onChange={setResume} layout={layout} initialOpen="summary" />
+                    ) : (
+                      <ScorePanel report={report} baseline={app.baselineScore} keywords={keywords} matches={app.matches} flags={cvFlags} onDismissFlag={dismissFlag} onAddSkill={addSkill} onConfirmSkill={setConfirmSkill} />
+                    )
+                  ) : !letter ? (
+                    <NoLetter busy={!!busy} onWrite={() => void regenerate({ resume: false, letter: true }, { ...app.options, includeCoverLetter: true })} />
+                  ) : leftView === "edit" ? (
+                    <CoverLetterEditor letter={letter} onChange={setLetter} />
                   ) : (
-                    <ScorePanel report={report} baseline={app.baselineScore} keywords={keywords} matches={app.matches} flags={cvFlags} onDismissFlag={dismissFlag} onAddSkill={addSkill} onConfirmSkill={setConfirmSkill} />
-                  )
-                ) : !letter ? (
-                  <NoLetter busy={!!busy} onWrite={() => void regenerate({ resume: false, letter: true }, { ...app.options, includeCoverLetter: true })} />
-                ) : leftView === "edit" ? (
-                  <CoverLetterEditor letter={letter} onChange={setLetter} />
-                ) : (
-                  <LetterInsights letter={letter} keywords={keywords} matches={app.matches} length={app.options.coverLength} flags={letterFlags} onDismissFlag={dismissFlag} />
-                )}
+                    <LetterInsights letter={letter} keywords={keywords} matches={app.matches} length={app.options.coverLength} flags={letterFlags} onDismissFlag={dismissFlag} />
+                  )}
+                </div>
               </div>
             </div>
           ) : null}

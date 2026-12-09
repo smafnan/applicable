@@ -417,7 +417,8 @@ export function duplicateApplicationRecord(source: Application, id: string, time
  * untouched record is still the same object as in `base`.
  */
 
-function sameValue(a: unknown, b: unknown): boolean {
+/** Structural equality for the JSON-like data the store keeps. */
+export function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
   if (Array.isArray(a) || Array.isArray(b)) {

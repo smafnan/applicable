@@ -18,11 +18,15 @@ interface UnitProps {
   children: ReactNode;
 }
 
-/** An unbreakable block of the document. */
+/**
+ * An unbreakable block of the document. A pushed block starts a new page: on
+ * screen through the extra top margin, in print through a forced page break
+ * (see document.css), because print drops margins at an unforced break.
+ */
 export function Unit({ id, as: Tag = "div", keep, className, style, children }: UnitProps) {
   const push = useContext(PushContext)[id];
   return (
-    <Tag data-cv-unit={id} data-cv-keep={keep ? "" : undefined} className={className} style={push ? { ...style, marginTop: push } : style}>
+    <Tag data-cv-unit={id} data-cv-keep={keep ? "" : undefined} data-cv-push={push ? "" : undefined} className={className} style={push ? { ...style, marginTop: push } : style}>
       {children}
     </Tag>
   );

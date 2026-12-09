@@ -436,7 +436,7 @@
 .cv-side .cv-contact {
   color: var(--cv-side-muted);
 }
-.cv-side .cv-company-accent .cv-entry-secondary,
+.cv-company-accent .cv-side .cv-entry-secondary,
 .cv-side .cv-contact-item svg {
   color: var(--cv-side-accent);
 }
@@ -596,12 +596,22 @@
   transform-origin: top left;
   overflow: hidden;
 }
+/*
+ * The print copy is laid out (off-screen, invisible) rather than display:none,
+ * so its page breaks can be measured and its fonts load before print() runs.
+ * It is only mounted while a print is in progress.
+ */
 .cv-print-root {
-  display: none;
+  position: fixed;
+  left: -100000px;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
+/* Only while a print copy is mounted: any other time the page prints as it is. */
 @media print {
-  html,
-  body {
+  html:has(> body > .cv-print-root),
+  body:has(> .cv-print-root) {
     width: auto !important;
     height: auto !important;
     min-height: 0 !important;
@@ -610,15 +620,38 @@
     overflow: visible !important;
     background: #fff !important;
   }
-  body > *:not(.cv-print-root) {
+  body:has(> .cv-print-root) > *:not(.cv-print-root) {
     display: none !important;
   }
   .cv-print-root {
     display: block !important;
     position: static !important;
+    left: auto !important;
+    visibility: visible !important;
+  }
+  .cv-print-root .cv-measure {
+    display: none !important;
   }
   .cv-print-root .cv-doc {
     margin: 0;
+  }
+  /*
+   * A block the paginator pushed to the next page. Print truncates margins at
+   * an unforced page break, so the push becomes a forced break and the block
+   * keeps the page's top margin, which a forced break preserves. For a first
+   * child the break goes on the parent: a forced break on the child itself
+   * travels up to the parent, and Chrome then breaks a second time after the
+   * kept margin, leaving a blank page.
+   */
+  .cv-print-root [data-cv-push] {
+    break-before: page;
+    margin-top: var(--cv-margin) !important;
+  }
+  .cv-print-root [data-cv-push]:first-child {
+    break-before: auto;
+  }
+  .cv-print-root :has(> [data-cv-push]:first-child) {
+    break-before: page;
   }
   .cv-print-root [data-cv-unit] {
     break-inside: avoid;

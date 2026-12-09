@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-types";
 import { PRESET_DESIGNS } from "@/lib/design/presets";
 import { emptyCoverLetter, emptyProfile, profileToResume } from "@/lib/resume";
-import { generationOptionsSchema, jobAnalysisSchema } from "@/lib/types";
+import { applicationSchema, generationOptionsSchema, integrityFlagSchema, jobAnalysisSchema } from "@/lib/types";
 
 const tailor = vi.fn();
 const coverLetter = vi.fn();
@@ -11,7 +11,7 @@ vi.mock("@/lib/api-client", () => ({
   isAbort: (err: unknown) => err instanceof Error && err.name === "AbortError",
 }));
 
-const { generateDocuments } = await import("./generate");
+const { applyRegenerated, generateDocuments } = await import("./generate");
 
 const profile = { ...emptyProfile(), contact: { ...emptyProfile().contact, fullName: "Sam Rivera" } };
 const resume = profileToResume(profile);
@@ -56,5 +56,48 @@ describe("generateDocuments", () => {
     coverLetter.mockResolvedValue({ coverLetter: emptyCoverLetter(), integrity: [], notes: ["b"] });
     const res = await generateDocuments({ ...base, parts: { resume: true, letter: true } });
     expect(res.notes).toEqual(["a", "b"]);
+  });
+});
+
+describe("applyRegenerated", () => {
+  const letter = { ...emptyCoverLetter(), paragraphs: ["First draft."] };
+  const app = applicationSchema.parse({ id: "app_1", createdAt: "t", updatedAt: "t", job: {}, analysis: {}, resume, coverLetter: letter, notes: "old" });
+  const newResume = { ...resume, summary: "Rewritten." };
+  const newLetter = { ...letter, paragraphs: ["Rewritten."] };
+  const cvFlag = integrityFlagSchema.parse({ id: "f1", severity: "medium", type: "unverified_metric", location: "Summary", text: "40%" });
+  const letterFlag = integrityFlagSchema.parse({ id: "f2", severity: "medium", type: "unverified_metric", location: "Cover letter › paragraph 1", text: "40%" });
+  const options = generationOptionsSchema.parse({ tone: "warm" });
+  const start = { resume: app.resume, coverLetter: app.coverLetter };
+
+  it("replaces the documents that were not changed while the run was going", () => {
+    const { app: next, kept } = applyRegenerated(app, { resume: newResume, coverLetter: newLetter, integrity: [cvFlag, letterFlag], notes: ["n"] }, start, options);
+    expect(kept).toEqual([]);
+    expect(next.resume).toBe(newResume);
+    expect(next.coverLetter).toBe(newLetter);
+    expect(next.integrity).toEqual([cvFlag, letterFlag]);
+    expect(next.options).toBe(options);
+    expect(next.notes).toBe("n");
+  });
+
+  it("keeps a CV that was edited meanwhile instead of overwriting it", () => {
+    const edited = { ...app, resume: { ...app.resume, summary: "Typed by the user while it ran." } };
+    const { app: next, kept } = applyRegenerated(edited, { resume: newResume, coverLetter: newLetter, integrity: [cvFlag, letterFlag], notes: ["n"] }, start, options);
+    expect(kept).toEqual(["resume"]);
+    expect(next.resume.summary).toBe("Typed by the user while it ran.");
+    expect(next.coverLetter).toBe(newLetter); // the letter was not touched, so it is replaced
+    expect(next.integrity).toEqual([letterFlag]);
+  });
+
+  it("treats an equal copy (e.g. reloaded from another tab) as unchanged", () => {
+    const copy = { ...app, resume: structuredClone(app.resume) };
+    const { kept } = applyRegenerated(copy, { resume: newResume, integrity: [], notes: [] }, start, options);
+    expect(kept).toEqual([]);
+  });
+
+  it("changes nothing when every regenerated document was edited", () => {
+    const edited = { ...app, coverLetter: { ...letter, paragraphs: ["Mine."] } };
+    const res = applyRegenerated(edited, { coverLetter: newLetter, integrity: [letterFlag], notes: [] }, start, options);
+    expect(res).toEqual({ app: edited, kept: ["letter"] });
+    expect(res.app).toBe(edited);
   });
 });

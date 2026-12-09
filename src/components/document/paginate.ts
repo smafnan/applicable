@@ -33,8 +33,12 @@ export function computePagination(doc: HTMLElement, pageHeight: number, margin: 
       const limit = (page + 1) * pageHeight - margin;
       const fits = bottom - top <= pageHeight - 2 * margin;
       const alreadyAtTop = top <= page * pageHeight + margin + 1;
-      if (bottom > limit + 0.5 && fits && !alreadyAtTop) {
-        const push = (page + 1) * pageHeight + margin - top;
+      let push = 0;
+      if (bottom > limit + 0.5 && fits && !alreadyAtTop) push = (page + 1) * pageHeight + margin - top;
+      // A gap wider than the margin carried it past the boundary into the next
+      // page's top margin: start it at the margin, as print will.
+      else if (page > 0 && fits && top < page * pageHeight + margin - 0.5) push = page * pageHeight + margin - top;
+      if (push > 0) {
         pushes[units[i].id] = Math.round(push * 100) / 100;
         shift += push;
       }

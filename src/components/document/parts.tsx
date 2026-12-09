@@ -1,7 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { DesignSpec } from "@/lib/design/spec";
+import { linkHref } from "@/lib/export/links";
 import type { ContactInfo } from "@/lib/types";
 import { Unit } from "./units";
 
@@ -42,39 +43,44 @@ export function displayUrl(url: string): string {
   return url.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, "");
 }
 
-function hrefOf(url: string): string | undefined {
-  const u = url.trim();
-  if (!u) return undefined;
-  if (/^(https?:|mailto:|tel:)/i.test(u)) return u;
-  return /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u) ? `https://${u}` : undefined;
-}
-
 export function contactItems(contact: ContactInfo): Array<{ key: string; icon: IconName; text: string; href?: string }> {
   const items: Array<{ key: string; icon: IconName; text: string; href?: string }> = [];
-  if (contact.email.trim()) items.push({ key: "email", icon: "mail", text: contact.email.trim(), href: `mailto:${contact.email.trim()}` });
-  if (contact.phone.trim()) items.push({ key: "phone", icon: "phone", text: contact.phone.trim(), href: `tel:${contact.phone.replace(/[^\d+]/g, "")}` });
+  const email = contact.email.trim();
+  const tel = contact.phone.replace(/[^\d+]/g, "");
+  if (email) items.push({ key: "email", icon: "mail", text: email, href: linkHref(`mailto:${email}`) });
+  if (contact.phone.trim()) items.push({ key: "phone", icon: "phone", text: contact.phone.trim(), href: /\d{3}/.test(tel) ? `tel:${tel}` : undefined });
   if (contact.location.trim()) items.push({ key: "location", icon: "pin", text: contact.location.trim() });
   contact.links.forEach((l, i) => {
     const text = displayUrl(l.url) || l.label.trim();
-    if (text) items.push({ key: `link-${i}`, icon: "link", text, href: hrefOf(l.url) });
+    if (text) items.push({ key: `link-${i}`, icon: "link", text, href: linkHref(l.url) });
   });
   return items;
 }
 
+/** Smallest size, in em, an item is set at to stay on one line. */
+const FIT_FLOOR = 0.72;
+
 /**
- * `fitChars`: roughly how many characters fit on one line (narrow sidebars).
- * Longer items are set slightly smaller instead of wrapping, because an email
- * address or URL broken across two lines is misread by ATS parsers.
+ * How to set a contact item in a sidebar about `fitChars` characters wide.
+ * An address a little too long is set slightly smaller on one line, because
+ * an email address or URL broken across two lines is misread by ATS parsers.
+ * One that would not fit even at the smallest size wraps inside the sidebar
+ * (the sidebar CSS allows breaks anywhere) rather than running off it.
  */
+export function contactFit(text: string, fitChars: number | undefined): CSSProperties | undefined {
+  if (!fitChars || text.length <= fitChars || /\s/.test(text)) return undefined;
+  const scale = fitChars / text.length;
+  return scale >= FIT_FLOOR ? { fontSize: `${scale.toFixed(3)}em`, whiteSpace: "nowrap" } : { fontSize: `${FIT_FLOOR}em` };
+}
+
+/** `fitChars`: roughly how many characters fit on one line (narrow sidebars); see contactFit. */
 export function ContactList({ contact, icons, fitChars }: { contact: ContactInfo; icons: boolean; fitChars?: number }) {
   const items = contactItems(contact);
   if (items.length === 0) return null;
-  const fit = (text: string) =>
-    fitChars && text.length > fitChars && !/\s/.test(text) ? { fontSize: `${Math.max(0.72, fitChars / text.length).toFixed(3)}em`, whiteSpace: "nowrap" as const } : undefined;
   return (
     <ul className="cv-contact">
       {items.map((item) => (
-        <li key={item.key} className="cv-contact-item" style={fit(item.text)}>
+        <li key={item.key} className="cv-contact-item" style={contactFit(item.text, fitChars)}>
           {icons ? <Icon name={item.icon} /> : null}
           {item.href ? <a href={item.href}>{item.text}</a> : <span>{item.text}</span>}
         </li>

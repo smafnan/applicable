@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Field, Input, SegmentedControl, Select } from "@/components/ui";
 import { FONT_LIST } from "@/lib/design/fonts";
-import { BULLET_STYLES, DATE_POSITIONS, HEADER_STYLES, HEADING_DECORATIONS, SKILL_STYLES, type DesignSpec } from "@/lib/design/spec";
+import { BULLET_STYLES, DATE_POSITIONS, DEFAULT_SIDEBAR_BLOCKS, HEADER_STYLES, HEADING_DECORATIONS, SKILL_STYLES, type DesignSpec } from "@/lib/design/spec";
 import { cn } from "@/lib/utils";
 
 const ACCENTS = ["#2c47d6", "#0f766e", "#0e7490", "#7c3aed", "#be123c", "#b45309", "#15803d", "#334155", "#111827"];
@@ -101,7 +101,10 @@ export function DesignCustomizer({ design, onChange, showName = false }: { desig
             layout="fill"
             size="sm"
             value={design.layout.type}
-            onValueChange={(v) => set("layout", { type: v })}
+            onValueChange={(v) =>
+              // A design learned from a one-column sample has no sidebar blocks: give it the usual ones.
+              set("layout", v !== "single" && design.layout.sidebarBlocks.length === 0 ? { type: v, sidebarBlocks: [...DEFAULT_SIDEBAR_BLOCKS] } : { type: v })
+            }
             options={[
               { value: "single", label: "One column" },
               { value: "sidebar-left", label: "Sidebar left" },

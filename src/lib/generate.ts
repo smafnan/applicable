@@ -6,7 +6,8 @@
 import { api, isAbort } from "@/lib/api-client";
 import { ApiError, type ApiErrorBody } from "@/lib/api-types";
 import type { DesignSpec } from "@/lib/design/spec";
-import type { CoverLetter, GenerationOptions, IntegrityFlag, JobAnalysis, KeywordMatch, MasterProfile, ResumeDoc } from "@/lib/types";
+import { sameValue } from "@/lib/store";
+import type { Application, CoverLetter, GenerationOptions, IntegrityFlag, JobAnalysis, KeywordMatch, MasterProfile, ResumeDoc } from "@/lib/types";
 
 export type GenerateStep = "tailor" | "letter";
 
@@ -78,4 +79,43 @@ export async function generateDocuments(args: GenerateArgs): Promise<GenerateRes
 export function mergeIntegrity(previous: IntegrityFlag[], fresh: IntegrityFlag[], parts: { resume: boolean; letter: boolean }): IntegrityFlag[] {
   const kept = previous.filter((f) => (isLetterFlag(f) ? !parts.letter : !parts.resume));
   return [...kept, ...fresh];
+}
+
+export interface RegenerateStart {
+  /** The CV and letter as they were when the run started. */
+  resume: ResumeDoc;
+  coverLetter: CoverLetter | null;
+}
+
+/**
+ * Puts a "Regenerate" result into the application. A document is replaced
+ * only if it is still the one the run started from. If it was changed while
+ * the run was going (the workspace blocks editing, but another tab may not),
+ * that version is kept and listed in `kept`, so no edit is lost silently.
+ */
+export function applyRegenerated(
+  app: Application,
+  result: GenerateResult,
+  start: RegenerateStart,
+  options: GenerationOptions,
+): { app: Application; kept: Array<"resume" | "letter"> } {
+  const unchanged = <T,>(now: T, then: T) => now === then || sameValue(now, then);
+  const resume = !!result.resume && unchanged(app.resume, start.resume);
+  const letter = !!result.coverLetter && unchanged(app.coverLetter, start.coverLetter);
+  const kept: Array<"resume" | "letter"> = [];
+  if (result.resume && !resume) kept.push("resume");
+  if (result.coverLetter && !letter) kept.push("letter");
+  if (!resume && !letter) return { app, kept };
+  const fresh = result.integrity.filter((f) => (isLetterFlag(f) ? letter : resume));
+  return {
+    app: {
+      ...app,
+      options,
+      resume: resume && result.resume ? result.resume : app.resume,
+      coverLetter: letter && result.coverLetter ? result.coverLetter : app.coverLetter,
+      integrity: mergeIntegrity(app.integrity, fresh, { resume, letter }),
+      notes: result.notes.length ? result.notes.join("\n") : app.notes,
+    },
+    kept,
+  };
 }

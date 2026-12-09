@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { DesignSpec } from "@/lib/design/spec";
 import { PAGE_MM, PX_PER_MM } from "@/lib/design/vars";
@@ -40,7 +40,9 @@ function usePagination(design: DesignSpec, children: ReactNode) {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate: measure after every render, guarded by samePagination
   useLayoutEffect(() => {
     const doc = measureRef.current?.querySelector<HTMLElement>(".cv-doc");
-    if (!doc) return;
+    // Not laid out (a hidden panel, or the print medium, where the measuring
+    // copy is display:none): every box reads as zero, so keep the last breaks.
+    if (!doc || doc.offsetWidth === 0) return;
     const next = computePagination(doc, height, margin);
     setPagination((prev) => (samePagination(prev, next) ? prev : next));
   });
@@ -126,8 +128,14 @@ export interface PrintJob {
   node: ReactNode;
 }
 
-/** Opens the browser's print dialog for the mounted print sheet. */
-function openPrintDialog(job: PrintJob, onDone: () => void): void {
+/**
+ * Opens the browser's print dialog for the mounted print sheet. Returns the
+ * clean-up, which also runs by itself when printing ends: on `afterprint`;
+ * on the page getting focus, a tap or a key press back (some mobile browsers
+ * return from print() at once and never fire afterprint); or after two
+ * minutes at the latest.
+ */
+function openPrintDialog(job: PrintJob, onDone: () => void): () => void {
   const mm = PAGE_MM[job.design.page.size];
   const style = document.createElement("style");
   style.setAttribute("data-cv-print", "");
@@ -135,39 +143,59 @@ function openPrintDialog(job: PrintJob, onDone: () => void): void {
   document.head.appendChild(style);
   const previousTitle = document.title;
   document.title = job.title;
+  const BACK = ["focus", "pointerdown", "keydown"] as const;
+  const timers: ReturnType<typeof setTimeout>[] = [];
   let cleaned = false;
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
+    timers.forEach(clearTimeout);
+    window.removeEventListener("afterprint", cleanup);
+    for (const type of BACK) window.removeEventListener(type, cleanup, true);
     document.title = previousTitle;
     style.remove();
-    window.removeEventListener("afterprint", cleanup);
     onDone();
   };
   window.addEventListener("afterprint", cleanup);
-  // Some mobile browsers return from print() at once and never fire afterprint.
-  setTimeout(() => window.addEventListener("focus", cleanup, { once: true }), 1000);
-  setTimeout(cleanup, 120_000);
+  // Not straight away: the dialog may still be opening.
+  timers.push(setTimeout(() => BACK.forEach((type) => window.addEventListener(type, cleanup, true)), 1000));
+  timers.push(setTimeout(cleanup, 120_000));
   window.print();
+  return cleanup;
 }
 
-function PrintSheet({ job, onDone }: { job: PrintJob; onDone: () => void }) {
+type KeyedJob = PrintJob & { key: number };
+
+/** Memoised: re-rendering the app around it must not re-measure it mid-print. */
+const PrintSheet = memo(function PrintSheet({ job, onDone }: { job: KeyedJob; onDone: (key: number) => void }) {
   const { pagination, measure } = usePagination(job.design, job.node);
   const started = useRef(false);
+  const close = useRef<(() => void) | null>(null);
 
   // Print once the page breaks have stopped changing (fonts loaded, layout stable).
   useEffect(() => {
     if (started.current) return;
+    let live = true;
     const timer = setTimeout(() => {
       const ready = document.fonts ? document.fonts.ready : Promise.resolve();
-      ready.then(() => {
-        if (started.current) return;
-        started.current = true;
-        requestAnimationFrame(() => requestAnimationFrame(() => openPrintDialog(job, onDone)));
-      });
+      ready.then(() =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (!live || started.current) return;
+            started.current = true;
+            close.current = openPrintDialog(job, () => onDone(job.key));
+          }),
+        ),
+      );
     }, 250);
-    return () => clearTimeout(timer);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
   }, [pagination, job, onDone]);
+
+  // Replaced by a newer print, or the page using it went away.
+  useEffect(() => () => close.current?.(), []);
 
   return (
     <>
@@ -177,32 +205,33 @@ function PrintSheet({ job, onDone }: { job: PrintJob; onDone: () => void }) {
       </div>
     </>
   );
-}
+});
 
 /**
  * Printing through the browser gives a real-text, selectable PDF.
  * `print(job)` mounts the document at the top of <body>, hides the app for
- * the print medium and opens the print dialog. Render `portal` once.
+ * the print medium and opens the print dialog. Render `portal` once. The
+ * document is unmounted again when printing ends, so a later Ctrl+P never
+ * prints an old copy.
  */
 export function usePrintDocument(): { print: (job: PrintJob) => void; portal: ReactNode; printing: boolean } {
-  const [job, setJob] = useState<(PrintJob & { key: number }) | null>(null);
-  const [printing, setPrinting] = useState(false);
+  const [job, setJob] = useState<KeyedJob | null>(null);
   const counter = useRef(0);
 
   const print = useCallback((next: PrintJob) => {
     counter.current += 1;
-    setPrinting(true);
     setJob({ ...next, key: counter.current });
   }, []);
-  const onDone = useCallback(() => setPrinting(false), []);
+  // Only ends the print it belongs to, never a newer one.
+  const finish = useCallback((key: number) => setJob((current) => (current?.key === key ? null : current)), []);
 
   const portal = job
     ? createPortal(
         <div className="cv-print-root">
-          <PrintSheet key={job.key} job={job} onDone={onDone} />
+          <PrintSheet key={job.key} job={job} onDone={finish} />
         </div>,
         document.body,
       )
     : null;
-  return { print, portal, printing };
+  return { print, portal, printing: job !== null };
 }

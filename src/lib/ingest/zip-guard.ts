@@ -20,15 +20,15 @@ export interface ZipLimits {
   maxXmlTotalBytes: number;
   /** Every entry together, pictures included. */
   maxTotalBytes: number;
-  /** Uncompressed/compressed ratio allowed for entries larger than 1 MB. */
+  /** Uncompressed/compressed ratio allowed for other entries (pictures…) larger than 1 MB. */
   maxRatio: number;
 }
 
 /** Real CVs stay far below these: a long one has a document.xml of a few hundred KB. */
 export const DOCX_LIMITS: ZipLimits = {
   maxEntries: 2000,
-  maxXmlPartBytes: 4 * MB,
-  maxXmlTotalBytes: 10 * MB,
+  maxXmlPartBytes: 2 * MB,
+  maxXmlTotalBytes: 8 * MB,
   maxTotalBytes: 64 * MB,
   maxRatio: 100,
 };
@@ -112,10 +112,12 @@ export function checkZipArchive(data: Uint8Array, limits: ZipLimits = DOCX_LIMIT
     total += uncompressedSize;
     if (total > limits.maxTotalBytes) throw tooBig();
     if (/\.(xml|rels)$/i.test(name)) {
+      // XML parts are held to absolute sizes; Word's XML is repetitive, so its ratio says little.
       xmlTotal += uncompressedSize;
       if (uncompressedSize > limits.maxXmlPartBytes || xmlTotal > limits.maxXmlTotalBytes) throw tooBig();
+    } else if (uncompressedSize > MB && uncompressedSize > compressedSize * limits.maxRatio) {
+      throw tooBig();
     }
-    if (uncompressedSize > MB && uncompressedSize > compressedSize * limits.maxRatio) throw tooBig();
 
     // The data starts after the local header, whose name and extra field may differ from the directory's.
     const local = localOffset + shift;

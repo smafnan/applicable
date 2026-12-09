@@ -8,8 +8,9 @@ import { OptionsForm } from "@/components/workspace/options";
 import { PRESET_DESIGNS, DEFAULT_DESIGN_ID } from "@/lib/design/presets";
 import { downloadText } from "@/lib/export/download";
 import { useAiStatus } from "@/lib/hooks/use-ai-status";
-import { useAppStore, useHydrated, useStorageStatus } from "@/lib/store";
+import { parseBackup, useAppStore, useHydrated, useStorageStatus } from "@/lib/store";
 import { AI_MODELS } from "@/lib/types";
+import { describeRestore, type RestoreSummary } from "./backup";
 
 export function SettingsPage() {
   const hydrated = useHydrated();
@@ -20,6 +21,9 @@ export function SettingsPage() {
   const ai = useAiStatus();
   const [showKey, setShowKey] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
+  /** A backup file that has been read and checked, waiting for the user to confirm the restore. */
+  const [restore, setRestore] = useState<{ text: string; summary: RestoreSummary } | null>(null);
+  const [restoreOpen, setRestoreOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const update = useAppStore.getState().updateSettings;
 
@@ -55,7 +59,7 @@ export function SettingsPage() {
           {serverKey && !settings.apiKey ? (
             <Callout variant="success">This deployment has its own Claude key{ai.server?.accessCodeRequired ? ", protected by an access code" : ""}. You don’t need to add one.</Callout>
           ) : null}
-          {!serverKey && !settings.apiKey ? (
+          {ai.needsKey ? (
             <Callout variant="warning" title="Add a Claude API key to start drafting">
               Create one at console.anthropic.com → API keys, then paste it below. It is stored only in this browser and sent only with your own drafting requests.
             </Callout>
@@ -148,9 +152,13 @@ export function SettingsPage() {
                 const file = e.target.files?.[0];
                 e.target.value = "";
                 if (!file) return;
-                const result = useAppStore.getState().importData(await file.text());
-                if (result.ok) toast.success("Backup restored");
-                else toast.error("That backup couldn’t be restored", { description: result.error });
+                // Check the file first; nothing is replaced until the user confirms.
+                const text = await file.text();
+                const backup = parseBackup(text);
+                if (backup.ok) {
+                  setRestore({ text, summary: describeRestore(backup, useAppStore.getState()) });
+                  setRestoreOpen(true);
+                } else toast.error("That backup couldn’t be restored", { description: backup.error });
               }}
             />
             <Button variant="secondary" leadingIcon={<Upload aria-hidden="true" />} onClick={() => fileInput.current?.click()}>
@@ -162,6 +170,31 @@ export function SettingsPage() {
           </div>
         </Card>
       </div>
+
+      <ConfirmDialog
+        open={restoreOpen}
+        onOpenChange={setRestoreOpen}
+        tone="danger"
+        title="Replace your data with this backup?"
+        description={restore?.summary.description}
+        confirmLabel="Replace with backup"
+        onConfirm={() => {
+          if (!restore) return;
+          const result = useAppStore.getState().importData(restore.text);
+          if (result.ok) toast.success("Backup restored");
+          else toast.error("That backup couldn’t be restored", { description: result.error });
+        }}
+      >
+        {restore?.summary.problems.length ? (
+          <Callout variant="warning" title="Parts of this file can’t be used">
+            <ul className="mt-1 list-disc space-y-1 pl-4">
+              {restore.summary.problems.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          </Callout>
+        ) : null}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={clearOpen}

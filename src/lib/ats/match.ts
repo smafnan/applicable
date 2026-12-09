@@ -74,6 +74,8 @@ const ORDINARY_WORD_NAMES = new Set([
   "illustrator", "publisher", "outreach", "harness", "sentinel", "defender", "elastic", "airflow", "fabric",
   "stream", "loop", "ramp", "stripe", "copper", "playwright", "cypress", "flutter", "bootstrap", "tailwind",
   "material", "storybook", "relay", "hibernate", "prettier", "mocha", "karma", "gong", "compass", "workday",
+  // French "vue" (view): "en vue de la migration" is not Vue.js
+  "vue",
 ]);
 
 /**
@@ -112,13 +114,22 @@ const SKILL_LABELS = new Set([
   "database", "databases", "competencies", "proficiencies", "expertise", "technical", "applications",
   "toolkit", "tooling", "certifications", "cloud", "infrastructure", "environment", "environments",
 ]);
+/**
+ * Words in a label whose list holds ordinary words, not names: "Soft skills:
+ * drive, focus", "Interests: Go, chess", "Location: Spring, TX". Such a label
+ * is never name context, even with "skills" in it.
+ */
+const NON_SKILL_LABELS = new Set([
+  "soft", "strength", "strengths", "interest", "interests", "hobby", "hobbies", "values", "trait", "traits",
+  "attributes", "passions", "sports", "personality", "location", "address",
+]);
 const CONJ = new Set(["and", "or"]);
 /** Words that may stand next to a name in a list item: "advanced excel", "microsoft excel", "google drive". */
 const QUALIFIERS = new Set([
   "microsoft", "ms", "google", "apple", "adobe", "amazon", "aws", "azure", "apache", "atlassian", "oracle", "ibm",
   "sap", "autodesk", "salesforce", "meta", "hashicorp", "jetbrains", "advanced", "basic", "intermediate", "expert",
   "proficient", "fluent", "native", "strong", "excellent", "good", "working", "conversational", "professional",
-  "beginner", "upper",
+  "beginner", "upper", "js",
 ]);
 /** "in R", "using Go", "with Excel": a capitalised name after these is a name. */
 const NAME_PREP = new Set(["in", "using", "with", "via", "including", "like", "e.g", "eg", "especially", "particularly"]);
@@ -128,6 +139,17 @@ const NAME_NEXT = new Set([
   "models", "modelling", "modeling", "spreadsheets", "spreadsheet", "workbooks", "workbook", "macros", "vba",
   "formulas", "pivot", "jobs", "clusters", "cluster", "scripts", "scripting", "notebooks", "developer",
   "developers", "programming", "sdk", "admin", "administrator", "administration", "consultant", "specialist",
+  "dashboards", "streaming", "native",
+]);
+/** "Chef de projet" is a job title, not the configuration tool. */
+const NAME_NEXT_VETO = new Map([["chef", new Set(["de", "d", "du", "des"])]]);
+/**
+ * German articles and numerals: a capitalised word after them is a German
+ * noun ("Leitung von zwei Teams", "eines Teams"), not a product name.
+ */
+const GERMAN_DETERMINERS = new Set([
+  "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "eines", "zwei", "drei", "vier",
+  "funf", "mehrere", "mehreren", "beiden", "unsere", "unseren", "unserem", "unserer", "meine", "meinen", "meinem",
 ]);
 /** Lowercase names need a narrower pattern: "models in excel" (and nothing after). */
 const LOWER_PREP = new Set(["in", "using", "via"]);
@@ -157,6 +179,13 @@ const CURRENCIES = new Set(["cad", "aud", "usd", "eur", "gbp", "nzd", "sgd", "hk
 const TIME_SUFFIXES = new Set(["am", "pm"]);
 /** Acronym look-alikes known from their neighbour: "TS/SCI" is a clearance. */
 const ACRONYM_NEXT_VETO = new Map([["ts", new Set(["sci"])]]);
+/**
+ * Short forms with two common meanings (see synonyms.ts). Supplied as a
+ * variant of a long form ("Computer Vision" + "CV") they would match the
+ * other meaning ("Screened 300 CVs"), so only the keyword's own term may be
+ * one of them.
+ */
+const AMBIGUOUS_SHORT_FORMS = new Set(["pm", "ba", "cv", "ap", "ar", "pr", "poc", "sme", "mfa", "cpa"]);
 
 /** Word-family hits that mean something else in context: "reported to the VP" is not reporting. */
 const FAMILY_NEXT_VETO = new Map([["report", new Set(["to", "directly", "into"])]]);
@@ -173,6 +202,9 @@ const BRK_COLON = 3;
 const BRK_SENTENCE = 4;
 const BRK_LINE = 5;
 
+/** clauseLabel value of a "Strengths:" / "Soft skills:" / "Interests:" list. */
+const LABEL_NON_SKILL = 3;
+
 /** Where each token sits: line, clause (sentence or label part) and list item. */
 interface Ctx {
   brk: Uint8Array;
@@ -180,7 +212,7 @@ interface Ctx {
   lineTokens: number[];
   clause: Int32Array;
   clauseItems: number[];
-  /** 0 = no label, 1 = after a short "Label:", 2 = after a "Skills:"-style label. */
+  /** 0 = no label, 1 = after a short "Label:", 2 = after a "Skills:"-style label, 3 = after "Strengths:"-style label. */
   clauseLabel: number[];
   /** First and last token of the token's list item; -1 for a joining "and"/"or". */
   itemFirst: Int32Array;
@@ -218,6 +250,7 @@ function buildContext(idx: TextIndex): Ctx {
   let clauseStartsLine = false;
   let clauseTokens = 0;
   let clauseHasSkillWord = false;
+  let clauseHasNonSkillWord = false;
   let members: number[] = [];
   const closeItem = () => {
     if (members.length === 0) return;
@@ -247,7 +280,9 @@ function buildContext(idx: TextIndex): Ctx {
     if (brk >= BRK_COLON) {
       closeItem();
       let label = 0;
-      if (brk === BRK_COLON && clauseStartsLine && clauseTokens <= 3) label = clauseHasSkillWord ? 2 : 1;
+      if (brk === BRK_COLON && clauseStartsLine && clauseTokens <= 3) {
+        label = clauseHasNonSkillWord ? LABEL_NON_SKILL : clauseHasSkillWord ? 2 : 1;
+      }
       if (brk === BRK_LINE) {
         lineNo++;
         ctx.lineTokens.push(0);
@@ -258,6 +293,7 @@ function buildContext(idx: TextIndex): Ctx {
       clauseStartsLine = brk === BRK_LINE;
       clauseTokens = 0;
       clauseHasSkillWord = false;
+      clauseHasNonSkillWord = false;
       ctx.sentenceStart[k] = 1;
     } else if (brk === BRK_ITEM || (brk === BRK_AMP && ctx.clauseLabel[clauseNo] === 2)) {
       closeItem();
@@ -267,6 +303,7 @@ function buildContext(idx: TextIndex): Ctx {
     ctx.clause[k] = clauseNo;
     clauseTokens++;
     if (SKILL_LABELS.has(t.norm)) clauseHasSkillWord = true;
+    if (NON_SKILL_LABELS.has(t.norm)) clauseHasNonSkillWord = true;
     // "and"/"or" join items: in a skills line they separate them; after a comma ("…, and R") they are not part of the item.
     if (CONJ.has(t.norm) && (ctx.clauseLabel[clauseNo] === 2 || members.length === 0)) {
       closeItem();
@@ -303,7 +340,11 @@ function nameContext(idx: TextIndex, ctx: Ctx, i: number, lower: boolean): boole
   }
   const c = ctx.clause[i];
   const label = ctx.clauseLabel[c];
+  if (label === LABEL_NON_SKILL) return false;
   if (label === 2) return qualified || i === first || !lower;
+  // "drive, focus, resilience": a lowercase word with a plain sense needs a
+  // "Skills:" label or a vendor ("google drive") to be read as a name.
+  if (lower && PLAIN_SENSE.has(idx.toks[i].norm) && !(size > 1 && qualified)) return false;
   if (label === 1 && size === 1) return true;
   const shaped = qualified || (!lower && i === first && othersNamed);
   if (!shaped) return false;
@@ -372,6 +413,8 @@ function passesCase(form: Form, idx: TextIndex, i: number): boolean {
   const nextTok = onLine(i + 1);
   const prev = prevTok?.norm ?? "";
   const next = nextTok?.norm ?? "";
+  // "Strengths: Drive, Focus", "Interests: Go, chess": ordinary words, whatever their case
+  const nonSkillList = ctx.clauseLabel[ctx.clause[i]] === LABEL_NON_SKILL;
 
   if (rule === "upper") {
     if (isCapsWord(t.raw, t.norm !== form.toks[0].norm)) {
@@ -388,7 +431,13 @@ function passesCase(form: Form, idx: TextIndex, i: number): boolean {
   if (rule === "letter") {
     // "USB-C", "C-level", "Objective-C"
     if (src[t.start - 1] === "-" || src[t.end] === "-") return false;
-    if (LETTER_PREV_VETO.has(prev) || LETTER_NEXT_VETO.has(next)) return false;
+    if (LETTER_PREV_VETO.has(prev) || LETTER_NEXT_VETO.has(next) || nonSkillList) return false;
+    // "A, B, C", "Grades: B, C, D": a run of consecutive letters is an enumeration
+    // (in a "Programming:" list "C, D" are still languages)
+    const code = t.norm.charCodeAt(0);
+    const nextLetter = (n: Tok | undefined, k: number) =>
+      !!n && /^[a-z]$/.test(n.norm) && Math.abs(n.norm.charCodeAt(0) - code) === 1 && ctx.clause[k] === ctx.clause[i];
+    if (ctx.clauseLabel[ctx.clause[i]] !== 2 && (nextLetter(prevTok, i - 1) || nextLetter(nextTok, i + 1))) return false;
     const caps = t.raw !== t.raw.toLowerCase();
     if (caps) {
       // an initial: "Michael R. Johnson", "R. Johnson"
@@ -408,17 +457,23 @@ function passesCase(form: Form, idx: TextIndex, i: number): boolean {
   }
 
   if (rule === "go") {
-    if (hyphenAfter(src, t) || GO_NOT_NEXT.has(next)) return false;
+    if (hyphenAfter(src, t) || GO_NOT_NEXT.has(next) || nonSkillList) return false;
     if (GO_NEXT.has(next)) return true;
     const caps = startsUpper(t.raw);
     if (caps && GO_PREV.has(prev)) return true;
+    // capitalised inside a lowercase sentence: "migrated from Python to Go", "Wir nutzen Go"
+    // (not title case such as "Ready To Go" or "Pokémon Go")
+    if (caps && !ctx.sentenceStart[i] && prevTok && /^\p{Ll}/u.test(prevTok.raw)) return true;
     if (besideNoSpaceText(toks, i)) return true;
     if (!caps && afterLowerPrep(ctx, i, prev)) return true;
     return nameContext(idx, ctx, i, !caps);
   }
 
   // ordinary word used as a name: "Excel", "Spark", "Drive"
+  if (nonSkillList || NAME_NEXT_VETO.get(t.norm)?.has(next)) return false;
   const caps = startsUpper(t.raw);
+  // "zwei Teams" is a German noun; "der Excel-Datei" is still the product
+  if (caps && GERMAN_DETERMINERS.has(prev) && !hasInnerCapital(t.raw) && !hyphenAfter(src, t)) return false;
   if (caps && (!ctx.sentenceStart[i] || hasInnerCapital(t.raw))) return true;
   if (NAME_NEXT.has(next) || besideNoSpaceText(toks, i)) return true;
   if (nameContext(idx, ctx, i, !caps)) return true;
@@ -482,7 +537,11 @@ function compileForm(text: string, o: FormOptions): Form | null {
   if (toks.length === 0) return null;
   const plainSense = toks.length === 1 && PLAIN_SENSE.has(toks[0].norm);
   const ordinary = o.variant || o.name || o.category === undefined || (startsUpper(text.trim()) && !plainSense);
-  const rule = caseRuleFor(text, toks, ordinary, o.variant && isDictionaryAcronym(text));
+  let rule = caseRuleFor(text, toks, ordinary, o.variant && isDictionaryAcronym(text));
+  // "Next js" (Next.js split at its dot) starts with an everyday word: "the next JS bundle" is not Next.js
+  if (rule === "none" && toks.length === 2 && !toks[0].nospace && toks[1].norm === "js" && ACRONYM_WORDS.has(toks[0].norm)) {
+    rule = "capitalised";
+  }
   const strict = toks.map((t) => o.name || rule !== "none" || nameLikeToken(t));
   const units: Unit[] = [];
   toks.forEach((t, k) => {
@@ -533,12 +592,20 @@ function compile(keyword: KeywordQuery): CompiledKeyword {
   const name = keyword.category !== undefined && NAME_CATEGORIES.has(keyword.category);
   const base = { name, category: keyword.category };
   const exactForms: Form[] = [];
+  const termKey = phraseKey(keyword.term);
+  // "CV" for "Computer Vision": only the term itself may be an ambiguous short form
+  const ambiguous = (form: string) => {
+    const k = phraseKey(form);
+    return k !== termKey && AMBIGUOUS_SHORT_FORMS.has(k);
+  };
   const paren = keyword.term.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
   for (const t of paren ? [keyword.term, paren[1], paren[2]] : [keyword.term]) {
+    if (ambiguous(t)) continue;
     const f = compileForm(t, { ...base, variant: false });
     if (f) exactForms.push(f);
   }
   const variantForms = expandVariants(keyword.term, variants)
+    .filter((v) => !ambiguous(v))
     .map((v) => compileForm(v, { ...base, variant: true }))
     .filter((f): f is Form => f !== null);
   const compiled = { exact: exactForms, variants: variantForms };

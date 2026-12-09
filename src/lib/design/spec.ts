@@ -51,6 +51,8 @@ export const SKILL_STYLES = [
 /** Things that may live in a sidebar. "contact" = email/phone/location/links. */
 export const SIDEBAR_BLOCKS = ["contact", ...SECTION_KINDS, "custom"] as const;
 export type SidebarBlock = (typeof SIDEBAR_BLOCKS)[number];
+/** What a sidebar holds when a design does not say (e.g. one learned from a one-column sample). */
+export const DEFAULT_SIDEBAR_BLOCKS: readonly SidebarBlock[] = ["contact", "skills", "languages", "certifications"];
 
 export const designSpecSchema = z.object({
   id: z.string(),
@@ -73,9 +75,9 @@ export const designSpecSchema = z.object({
       /** Sidebar width in % of the page (24–40). Ignored for "single". */
       sidebarWidth: z.number().default(32),
       /** Blocks rendered in the sidebar, in order. Ignored for "single". */
-      sidebarBlocks: z.array(z.enum(SIDEBAR_BLOCKS)).default(["contact", "skills", "languages", "certifications"]),
+      sidebarBlocks: z.array(z.enum(SIDEBAR_BLOCKS)).default([...DEFAULT_SIDEBAR_BLOCKS]),
     })
-    .default({ type: "single", sidebarWidth: 32, sidebarBlocks: ["contact", "skills", "languages", "certifications"] }),
+    .default({ type: "single", sidebarWidth: 32, sidebarBlocks: [...DEFAULT_SIDEBAR_BLOCKS] }),
 
   colors: z
     .object({

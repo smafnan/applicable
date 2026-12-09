@@ -33,6 +33,7 @@ import {
 } from "@/lib/ats";
 import { contrastRatio, readableOn } from "@/lib/design/color";
 import { normalizeDesignSpec } from "@/lib/design/spec";
+import { analysisText } from "@/lib/job-text";
 import type { PdfLayoutHints } from "@/lib/ingest/pdf";
 import { defaultSectionOrder, emptyCoverLetter, emptyProfile, newId } from "@/lib/resume";
 import {
@@ -581,7 +582,12 @@ interface Evaluated {
 
 function evaluate(req: TailorRequest, out: TailorOut, now: Date): Evaluated {
   const { resume, notes } = applyTailoring(req, out);
-  const flags = checkIntegrity(resume, req.profile, { keywords: req.analysis.keywords, matches: req.matches, currentYear: now.getFullYear() });
+  const flags = checkIntegrity(resume, req.profile, {
+    keywords: req.analysis.keywords,
+    matches: req.matches,
+    currentYear: now.getFullYear(),
+    jobTitle: req.analysis.title,
+  });
   const report = scoreResume(resume, req.analysis, { matches: req.matches });
   return { resume, notes, flags, report };
 }
@@ -791,11 +797,14 @@ export async function writeCoverLetter(ctx: StepContext, req: CoverLetterRequest
   ]
     .filter(Boolean)
     .join("\n\n");
+  const postingText = analysisText(req.analysis);
   const check = (letter: CoverLetter) =>
     checkCoverLetterIntegrity(letter, req.profile, {
       keywords: req.analysis.keywords,
       matches: req.matches,
       currentYear: now.getFullYear(),
+      jobText: postingText,
+      jobTitle: req.analysis.title,
     });
 
   /** The AI fact-check of one letter version, or null when it could not run. */
@@ -908,11 +917,14 @@ export async function rewriteText(ctx: StepContext, req: RewriteRequest): Promis
     .filter(Boolean)
     .join("\n\n");
   const out = await ask(ctx, { step: "rewrite", system: REWRITE_SYSTEM, user: [{ type: "text", text: user }], schema: rewriteOut, effort: "low", maxTokens: 16000 });
-  const known = new Set(extractNumbers(`${text}\n${facts}`).map((n) => `${n.kind}:${n.value}`));
+  // A figure counts as known only with the same kind, unit and currency, so a
+  // rewrite cannot turn "500 users" into "500 ms" or "$500K" into "€500K".
+  const figureKey = (n: ReturnType<typeof extractNumbers>[number]) => `${n.kind}:${n.unit}:${n.currency ?? ""}:${n.value}`;
+  const known = new Set(extractNumbers(`${text}\n${facts}`).map(figureKey));
   const clean = (value: string) => (req.kind === "paragraph" || req.kind === "summary" ? value.replace(/\s+/g, " ").trim() : cleanLine(value));
   const options = [...new Set(out.options.map(clean).filter(Boolean))]
     .filter((o) => squash(o) !== squash(text))
-    .filter((o) => extractNumbers(o).every((n) => known.has(`${n.kind}:${n.value}`)));
+    .filter((o) => extractNumbers(o).every((n) => known.has(figureKey(n))));
   if (options.length === 0) {
     throw new AiError("internal", "No rewrite stayed within your facts. Try a different instruction.");
   }
@@ -954,7 +966,7 @@ export async function analyzeDesign(
       size: input.hints ? (Math.abs(input.hints.pageWidthPt - 612) < 6 ? "Letter" : "A4") : out.pageSize,
       margin: out.marginMm,
     },
-    layout: { type: out.layout, sidebarWidth: out.sidebarWidthPercent, sidebarBlocks: sidebar ? out.sidebarBlocks : [] },
+    layout: { type: out.layout, sidebarWidth: out.sidebarWidthPercent, ...(sidebar && out.sidebarBlocks.length ? { sidebarBlocks: out.sidebarBlocks } : {}) },
     colors: out.colors,
     fonts: { heading: out.headingFont, body: out.bodyFont, baseSize: out.baseSizePt, lineHeight: out.lineHeight },
     header: {

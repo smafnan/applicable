@@ -31,11 +31,26 @@ const LINE_TAGS = new Set([
 const INVISIBLE_CHARS = /[​-‍⁠﻿­]/g;
 const HIDDEN_STYLE = /display\s*:\s*none|visibility\s*:\s*hidden/i;
 
+/**
+ * Collects the text in parts. It never inspects the text built so far (V8
+ * would flatten the whole string on each look, which made long pages take
+ * quadratic time); it tracks the trailing newlines itself instead.
+ */
 class TextBuilder {
-  private out = "";
+  private parts: string[] = [];
+  /** Newlines at the end of the text so far. */
+  private trailing = 0;
   private breaks = 0;
   private space = false;
   private prefix = "";
+
+  private append(text: string): void {
+    if (!text) return;
+    this.parts.push(text);
+    let end = text.length;
+    while (end > 0 && text.charCodeAt(end - 1) === 10) end--;
+    this.trailing = end === 0 ? this.trailing + text.length : text.length - end;
+  }
 
   /** Requests at least `count` newlines before the next text. */
   breakLine(count: 1 | 2): void {
@@ -53,24 +68,25 @@ class TextBuilder {
   }
 
   hardBreak(): void {
-    if (this.out) this.out += "\n";
+    if (this.parts.length > 0) this.append("\n");
     this.space = false;
   }
 
   write(text: string): void {
-    if (this.out) {
-      const trailing = this.out.endsWith("\n\n") ? 2 : this.out.endsWith("\n") ? 1 : 0;
-      if (this.breaks > trailing) this.out += "\n".repeat(this.breaks - trailing);
-      else if (this.space && trailing === 0 && this.breaks === 0) this.out += " ";
+    if (this.parts.length > 0) {
+      const trailing = Math.min(this.trailing, 2);
+      if (this.breaks > trailing) this.append("\n".repeat(this.breaks - trailing));
+      else if (this.space && trailing === 0 && this.breaks === 0) this.append(" ");
     }
-    this.out += this.prefix + text;
+    this.append(this.prefix + text);
     this.breaks = 0;
     this.space = false;
     this.prefix = "";
   }
 
   toString(): string {
-    return this.out
+    return this.parts
+      .join("")
       .split("\n")
       .map((line) => line.trimEnd())
       .join("\n")
@@ -267,7 +283,7 @@ function squash(value: string): string {
 /* ------------------------------------------------------------------ */
 
 /** JSON.parse that also accepts raw newlines/tabs inside strings and trailing commas. */
-function parseJsonLenient(raw: string): unknown {
+export function parseJsonLenient(raw: string): unknown {
   const text = raw
     .trim()
     .replace(/^<!--/, "")
@@ -281,7 +297,10 @@ function parseJsonLenient(raw: string): unknown {
   } catch {
     // fall through to the repair pass
   }
-  let repaired = "";
+  // One linear pass. A comma followed only by whitespace before a closing
+  // bracket is dropped together with that whitespace.
+  const out: string[] = [];
+  let pendingComma = -1; // index in `out` of a comma that may turn out to be trailing
   let inString = false;
   let escaped = false;
   for (const ch of text) {
@@ -289,18 +308,22 @@ function parseJsonLenient(raw: string): unknown {
       if (escaped) escaped = false;
       else if (ch === "\\") escaped = true;
       else if (ch === '"') inString = false;
-      if (ch === "\n") repaired += "\\n";
-      else if (ch === "\r") repaired += "\\r";
-      else if (ch === "\t") repaired += "\\t";
-      else repaired += ch;
+      out.push(ch === "\n" ? "\\n" : ch === "\r" ? "\\r" : ch === "\t" ? "\\t" : ch);
       continue;
     }
+    if (ch === "}" || ch === "]") {
+      if (pendingComma >= 0) out.length = pendingComma;
+      pendingComma = -1;
+    } else if (ch === ",") {
+      pendingComma = out.length;
+    } else if (!/\s/.test(ch)) {
+      pendingComma = -1;
+    }
     if (ch === '"') inString = true;
-    if (ch === "}" || ch === "]") repaired = repaired.replace(/,\s*$/, "");
-    repaired += ch;
+    out.push(ch);
   }
   try {
-    return JSON.parse(repaired);
+    return JSON.parse(out.join(""));
   } catch {
     return undefined;
   }
@@ -405,11 +428,16 @@ function readPosting(posting: Json): PostingData {
   };
 }
 
+/** A JobPosting block is a few KB to a few hundred KB; anything larger is not one worth reading. */
+const MAX_JSON_LD_CHARS = 1_000_000;
+
 function findJobPostings(doc: Document): PostingData[] {
   const postings: Json[] = [];
   for (const script of Array.from(doc.querySelectorAll("script"))) {
     if (!(script.getAttribute("type") ?? "").toLowerCase().includes("ld+json")) continue;
-    collectJobPostings(parseJsonLenient(script.textContent ?? ""), postings);
+    const json = script.textContent ?? "";
+    if (json.length > MAX_JSON_LD_CHARS) continue;
+    collectJobPostings(parseJsonLenient(json), postings);
   }
   return postings.map(readPosting);
 }
@@ -428,23 +456,46 @@ interface PageMeta {
   location: string;
 }
 
+/**
+ * Real page titles and site names are well under this; the cap keeps every
+ * pattern run on them cheap, whatever a page puts in its <title>.
+ */
+const MAX_META_CHARS = 300;
+
+function oneLine(value: string): string {
+  return value.replace(/\s+/g, " ").trim().slice(0, MAX_META_CHARS).trim();
+}
+
 function metaContent(doc: Document, selectors: string[]): string {
   for (const selector of selectors) {
     const content = doc.querySelector(selector)?.getAttribute("content");
-    if (content?.trim()) return content.replace(/\s+/g, " ").trim();
+    if (content?.trim()) return oneLine(content);
   }
   return "";
 }
 
+/** "Acme hiring Data Analyst in Berlin, Germany | LinkedIn" -> its parts; null for any other title. */
+export function parseLinkedInTitle(pageTitle: string): PageMeta | null {
+  const suffix = " | linkedin";
+  if (!pageTitle.toLowerCase().endsWith(suffix)) return null;
+  const rest = pageTitle.slice(0, -suffix.length);
+  const lower = rest.toLowerCase();
+  const hiring = lower.indexOf(" hiring ");
+  if (hiring < 1) return null;
+  const inAt = lower.indexOf(" in ", hiring + " hiring ".length + 1);
+  if (inAt < 0 || inAt + " in ".length >= rest.length) return null;
+  // Company before the first " hiring ", location after the first " in " that follows the title.
+  return { company: rest.slice(0, hiring), title: rest.slice(hiring + " hiring ".length, inAt), location: rest.slice(inAt + " in ".length) };
+}
+
 function readPageMeta(doc: Document): PageMeta {
   const pageTitle =
-    metaContent(doc, ['meta[property="og:title"]', 'meta[name="twitter:title"]']) ||
-    (doc.querySelector("title")?.textContent ?? "").replace(/\s+/g, " ").trim();
+    metaContent(doc, ['meta[property="og:title"]', 'meta[name="twitter:title"]']) || oneLine(doc.querySelector("title")?.textContent ?? "");
   const siteName = metaContent(doc, ['meta[property="og:site_name"]', 'meta[name="application-name"]']);
   const siteCompany = JOB_SITE_NAME.test(siteName) ? "" : siteName.replace(/\s*[-|–]?\s*(careers?|jobs?)$/i, "").trim();
 
-  const linkedIn = /^(.+?) hiring (.+?) in (.+?) \| LinkedIn$/i.exec(pageTitle);
-  if (linkedIn) return { company: linkedIn[1], title: linkedIn[2], location: linkedIn[3] };
+  const linkedIn = parseLinkedInTitle(pageTitle);
+  if (linkedIn) return linkedIn;
   const application = /^Job Application for (.+?) at (.+)$/i.exec(pageTitle);
   if (application) return { title: application[1], company: application[2], location: "" };
 
