@@ -1,0 +1,152 @@
+"use client";
+
+import type { ReactNode } from "react";
+import type { DesignSpec } from "@/lib/design/spec";
+import type { ContactInfo } from "@/lib/types";
+import { Unit } from "./units";
+
+type IconName = "mail" | "phone" | "pin" | "link";
+
+const ICONS: Record<IconName, ReactNode> = {
+  mail: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3 7 9 6 9-6" />
+    </>
+  ),
+  phone: <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" />,
+  pin: (
+    <>
+      <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z" />
+      <circle cx="12" cy="10" r="3" />
+    </>
+  ),
+  link: (
+    <>
+      <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.8 1.7" />
+      <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
+    </>
+  ),
+};
+
+function Icon({ name }: { name: IconName }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {ICONS[name]}
+    </svg>
+  );
+}
+
+/** "linkedin.com/in/jane" from any way of writing the address. */
+export function displayUrl(url: string): string {
+  return url.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, "");
+}
+
+function hrefOf(url: string): string | undefined {
+  const u = url.trim();
+  if (!u) return undefined;
+  if (/^(https?:|mailto:|tel:)/i.test(u)) return u;
+  return /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u) ? `https://${u}` : undefined;
+}
+
+export function contactItems(contact: ContactInfo): Array<{ key: string; icon: IconName; text: string; href?: string }> {
+  const items: Array<{ key: string; icon: IconName; text: string; href?: string }> = [];
+  if (contact.email.trim()) items.push({ key: "email", icon: "mail", text: contact.email.trim(), href: `mailto:${contact.email.trim()}` });
+  if (contact.phone.trim()) items.push({ key: "phone", icon: "phone", text: contact.phone.trim(), href: `tel:${contact.phone.replace(/[^\d+]/g, "")}` });
+  if (contact.location.trim()) items.push({ key: "location", icon: "pin", text: contact.location.trim() });
+  contact.links.forEach((l, i) => {
+    const text = displayUrl(l.url) || l.label.trim();
+    if (text) items.push({ key: `link-${i}`, icon: "link", text, href: hrefOf(l.url) });
+  });
+  return items;
+}
+
+/**
+ * `fitChars`: roughly how many characters fit on one line (narrow sidebars).
+ * Longer items are set slightly smaller instead of wrapping, because an email
+ * address or URL broken across two lines is misread by ATS parsers.
+ */
+export function ContactList({ contact, icons, fitChars }: { contact: ContactInfo; icons: boolean; fitChars?: number }) {
+  const items = contactItems(contact);
+  if (items.length === 0) return null;
+  const fit = (text: string) =>
+    fitChars && text.length > fitChars && !/\s/.test(text) ? { fontSize: `${Math.max(0.72, fitChars / text.length).toFixed(3)}em`, whiteSpace: "nowrap" as const } : undefined;
+  return (
+    <ul className="cv-contact">
+      {items.map((item) => (
+        <li key={item.key} className="cv-contact-item" style={fit(item.text)}>
+          {icons ? <Icon name={item.icon} /> : null}
+          {item.href ? <a href={item.href}>{item.text}</a> : <span>{item.text}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function Photo({ contact, design }: { contact: ContactInfo; design: DesignSpec }) {
+  if (design.header.photo === "none" || !contact.photo) return null;
+  // eslint-disable-next-line @next/next/no-img-element -- a local data URL, rendered into the printed document
+  return <img className={`cv-photo cv-photo-${design.header.photo}`} src={contact.photo} alt="" />;
+}
+
+export function DocHeader({ contact, design, showContact, showPhoto }: { contact: ContactInfo; design: DesignSpec; showContact: boolean; showPhoto: boolean }) {
+  const id = (
+    <div className="cv-header-id">
+      <h1 className="cv-name">{contact.fullName.trim() || "Your Name"}</h1>
+      {contact.headline.trim() ? <p className="cv-headline">{contact.headline.trim()}</p> : null}
+    </div>
+  );
+  const photo = showPhoto ? <Photo contact={contact} design={design} /> : null;
+  return (
+    <Unit id="header" as="header" className="cv-header">
+      {photo ? (
+        <div className="cv-header-row">
+          {photo}
+          {id}
+        </div>
+      ) : (
+        id
+      )}
+      {showContact ? <ContactList contact={contact} icons={design.header.contactIcons} /> : null}
+    </Unit>
+  );
+}
+
+export type DateMode = DesignSpec["entry"]["datePosition"];
+
+export function EntryHead(props: { id: string; primary: string; secondary?: string; location?: string; date?: string; mode: DateMode; keep?: boolean }) {
+  const primary = props.primary.trim() || props.secondary?.trim() || "";
+  const secondary = props.primary.trim() ? (props.secondary?.trim() ?? "") : "";
+  const location = props.location?.trim() ?? "";
+  const date = props.date?.trim() ?? "";
+  const inlineDate = props.mode === "inline" && date;
+  return (
+    <Unit id={props.id} keep={props.keep} className="cv-entry-head">
+      <div className="cv-entry-main">
+        <div className="cv-entry-primary">{primary}</div>
+        {secondary || location || inlineDate ? (
+          <div className="cv-entry-sub">
+            {secondary ? <span className="cv-entry-secondary">{secondary}</span> : null}
+            {location ? <span className="cv-entry-loc">{secondary ? " · " : ""}{location}</span> : null}
+            {inlineDate ? <span className="cv-entry-date">{secondary || location ? " · " : ""}{date}</span> : null}
+          </div>
+        ) : null}
+      </div>
+      {!inlineDate && date ? <div className="cv-entry-date">{date}</div> : null}
+    </Unit>
+  );
+}
+
+export function Bullets({ id, items }: { id: string; items: string[] }) {
+  const clean = items.map((b) => b.trim()).filter(Boolean);
+  if (clean.length === 0) return null;
+  return (
+    <ul className="cv-bullets">
+      {clean.map((b, i) => (
+        <Unit key={i} id={`${id}:b${i}`} as="li">
+          {b}
+        </Unit>
+      ))}
+    </ul>
+  );
+}
