@@ -77,7 +77,7 @@ function Importer({ onDone, compact = false }: { onDone: (profile: MasterProfile
           <Textarea minRows={compact ? 6 : 10} maxRows={18} autoGrow value={text} onChange={(e) => setText(e.target.value)} aria-label="CV text" placeholder="Paste the full text of your CV or LinkedIn profile…" />
           {error ? <p className="text-[0.8125rem] font-medium text-gap-ink">{error}</p> : null}
           {busy ? <Progress value={null} label={busy} tone="ai" size="sm" /> : null}
-          <Button disabled={text.trim().length < 150 || ai.ready === false} loading={!!busy} loadingText={busy ?? "Reading…"} leadingIcon={<Upload aria-hidden="true" />} onClick={() => void run({ text })}>
+          <Button variant="primary" disabled={text.trim().length < 150 || ai.ready === false} loading={!!busy} loadingText={busy ?? "Reading…"} leadingIcon={<Upload aria-hidden="true" />} onClick={() => void run({ text })}>
             Import this text
           </Button>
         </TabsContent>

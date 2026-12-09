@@ -102,7 +102,7 @@ export function Workspace({ id }: { id: string }) {
           icon={<FileText aria-hidden="true" />}
           title="This application isn’t here"
           action={
-            <Button asChild>
+            <Button asChild variant="primary">
               <Link href="/">Back to applications</Link>
             </Button>
           }
@@ -357,7 +357,7 @@ function WorkspaceInner({ app }: { app: Application }) {
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button size="sm" leadingIcon={<Download aria-hidden="true" />}>
+                <Button variant="primary" size="sm" leadingIcon={<Download aria-hidden="true" />}>
                   Export
                 </Button>
               </DropdownMenuTrigger>
@@ -662,6 +662,7 @@ function RegenerateDialog({ open, onOpenChange, options, hasLetter, initial, onR
             Cancel
           </Button>
           <Button
+            variant="primary"
             disabled={!parts.resume && !parts.letter}
             leadingIcon={<RefreshCw aria-hidden="true" />}
             onClick={() => {

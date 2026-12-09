@@ -100,7 +100,7 @@ export function DesignsPage() {
             <Button variant="secondary" leadingIcon={<Star aria-hidden="true" />} onClick={() => save(true)}>
               Save as my default
             </Button>
-            <Button leadingIcon={<Save aria-hidden="true" />} onClick={() => save(false)}>
+            <Button variant="primary" leadingIcon={<Save aria-hidden="true" />} onClick={() => save(false)}>
               {editing.isNew ? "Save design" : "Save changes"}
             </Button>
           </div>

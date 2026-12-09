@@ -314,12 +314,12 @@ function Wizard() {
       />
       <div className="space-y-5">
         {!ready ? (
-          <Callout variant="warning" title="Add your CV first" action={<Button asChild size="sm"><Link href="/profile">Set up my profile</Link></Button>}>
+          <Callout variant="warning" title="Add your CV first" action={<Button asChild variant="primary" size="sm"><Link href="/profile">Set up my profile</Link></Button>}>
             Applicable tailors what is true about you — it needs your career history before it can write anything. Your job text below is kept.
           </Callout>
         ) : null}
         {ready && ai.ready === false ? (
-          <Callout variant="warning" title={ai.needsAccessCode ? "Enter your access code" : "Connect Claude to start drafting"} action={<Button asChild size="sm"><Link href="/settings">Open settings</Link></Button>}>
+          <Callout variant="warning" title={ai.needsAccessCode ? "Enter your access code" : "Connect Claude to start drafting"} action={<Button asChild variant="primary" size="sm"><Link href="/settings">Open settings</Link></Button>}>
             {ai.needsAccessCode ? "This deployment is protected by an access code." : "Add your Claude API key in Settings. It is stored only in this browser."}
           </Callout>
         ) : null}
@@ -359,7 +359,7 @@ function Wizard() {
                 "A link or pasted text both work"
               )}
             </p>
-            <Button size="lg" disabled={!canAnalyze} trailingIcon={<ArrowRight aria-hidden="true" />} onClick={() => profile && void analyze(profile)}>
+            <Button variant="primary" size="lg" disabled={!canAnalyze} trailingIcon={<ArrowRight aria-hidden="true" />} onClick={() => profile && void analyze(profile)}>
               Analyse this job
             </Button>
           </div>
@@ -565,7 +565,7 @@ function Review(props: {
           <Card padding="lg" className="space-y-5">
             <h2 className="text-[1.0625rem] font-bold text-ink">How should it read?</h2>
             <OptionsForm value={props.options} onChange={props.onOptions} />
-            <Button size="lg" fullWidth leadingIcon={<Sparkles aria-hidden="true" />} onClick={props.onGenerate}>
+            <Button variant="primary" size="lg" fullWidth leadingIcon={<Sparkles aria-hidden="true" />} onClick={props.onGenerate}>
               {props.options.includeCoverLetter ? "Create CV & cover letter" : "Create my CV"}
             </Button>
             <Button variant="ghost" fullWidth onClick={props.onBack}>
