@@ -43,13 +43,15 @@ const STREAM_HEADERS = {
 
 /**
  * The route's time, capped by the host's own request limit when the
- * deployment sets one in APP_MAX_DURATION_SECONDS. Some hosts stop every
+ * deployment sets one in APP_MAX_DURATION_SECONDS (set automatically
+ * in Netlify builds, see next.config.ts). Some hosts stop every
  * request after a fixed time (Netlify Functions: 60 s) whatever the route's
  * maxDuration says; planning within that limit lets optional steps be skipped
  * and a late answer end with a clear message instead of a cut connection.
  */
-export function hostLimitedSeconds(routeSeconds: number, env: Record<string, string | undefined> = process.env): number {
-  const host = Number(env.APP_MAX_DURATION_SECONDS);
+export function hostLimitedSeconds(routeSeconds: number, env?: Record<string, string | undefined>): number {
+  // Read as written so the build can fill in the value (next.config.ts env).
+  const host = Number(env ? env.APP_MAX_DURATION_SECONDS : process.env.APP_MAX_DURATION_SECONDS);
   return Number.isFinite(host) && host > 0 ? Math.min(routeSeconds, host) : routeSeconds;
 }
 
