@@ -5,3 +5,9 @@
 
 [build.environment]
   NODE_VERSION = "22"
+
+# Netlify's Next.js runtime turns pages and API routes into functions.
+# Declared here because uploads from the CLI do not always detect it; Netlify
+# installs the current release on every build.
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
