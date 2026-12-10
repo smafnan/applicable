@@ -42,6 +42,18 @@ const STREAM_HEADERS = {
 };
 
 /**
+ * The route's time, capped by the host's own request limit when the
+ * deployment sets one in APP_MAX_DURATION_SECONDS. Some hosts stop every
+ * request after a fixed time (Netlify Functions: 60 s) whatever the route's
+ * maxDuration says; planning within that limit lets optional steps be skipped
+ * and a late answer end with a clear message instead of a cut connection.
+ */
+export function hostLimitedSeconds(routeSeconds: number, env: Record<string, string | undefined> = process.env): number {
+  const host = Number(env.APP_MAX_DURATION_SECONDS);
+  return Number.isFinite(host) && host > 0 ? Math.min(routeSeconds, host) : routeSeconds;
+}
+
+/**
  * Runs a long task and streams newline-delimited JSON events: progress
  * messages while it works, then one result or one error. A heartbeat keeps
  * proxies from closing a quiet connection.
@@ -54,8 +66,9 @@ export function ndjsonStream<T>(
   wording: ErrorWording = {},
 ): Response {
   const encoder = new TextEncoder();
+  const seconds = hostLimitedSeconds(maxDurationSec);
   // Leave room for the host's own overhead and for sending the result.
-  const deadline = Date.now() + maxDurationSec * 1000 - Math.min(20_000, maxDurationSec * 100);
+  const deadline = Date.now() + seconds * 1000 - Math.min(20_000, seconds * 100);
   const abort = new AbortController();
   const onAbort = () => abort.abort();
   req.signal.addEventListener("abort", onAbort);

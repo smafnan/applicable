@@ -4,7 +4,7 @@ import { parseProfile } from "@/lib/ai/pipeline";
 import { extractTextInWorker } from "@/lib/ingest/isolated";
 import { MAX_FILE_BYTES } from "@/lib/ingest/limits";
 import { checkAccess, jsonError } from "@/lib/server/access";
-import { BAD_REQUEST, ndjsonStream, resolveLlm } from "@/lib/server/ai";
+import { BAD_REQUEST, hostLimitedSeconds, ndjsonStream, resolveLlm } from "@/lib/server/ai";
 import { MB, mediaTypeOf, readFormBody, readJsonBody } from "@/lib/server/body";
 
 export const maxDuration = 300;
@@ -58,5 +58,5 @@ export async function POST(req: Request): Promise<Response> {
   }
   // The upload, the wait for a parser slot and the parse have used part of the
   // route's time: plan the model's time from what is left.
-  return ndjsonStream(req, (s) => parseProfile({ llm, ...s }, input), maxDuration - (Date.now() - arrived) / 1000, WORDING);
+  return ndjsonStream(req, (s) => parseProfile({ llm, ...s }, input), hostLimitedSeconds(maxDuration) - (Date.now() - arrived) / 1000, WORDING);
 }
