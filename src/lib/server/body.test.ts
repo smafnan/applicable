@@ -23,6 +23,18 @@ function post(body: BodyInit | null, headers: Record<string, string> = {}): Requ
   return new Request(URL_, { method: "POST", body, headers, duplex: "half" } as RequestInit);
 }
 
+/**
+ * A multipart request whose body is already in memory, as it is when it comes
+ * in over the network. A request built straight from FormData streams the
+ * form lazily, and when the size limit cancels that stream part-way, Node's
+ * own fetch code throws an unhandled ERR_INVALID_STATE (seen on Node 24).
+ */
+async function multipart(form: FormData): Promise<Request> {
+  const encoded = new Response(form);
+  const body = new Uint8Array(await encoded.arrayBuffer());
+  return post(body, { "content-type": encoded.headers.get("content-type") ?? "" });
+}
+
 async function refusal(promise: Promise<unknown>): Promise<RequestError> {
   const err = await promise.then(
     () => null,
@@ -89,7 +101,7 @@ describe("readFormBody", () => {
   it("refuses an upload over the limit and a body that is not multipart", async () => {
     const form = new FormData();
     form.append("file", new File([new Uint8Array(3 * MB)], "cv.pdf"));
-    expect((await refusal(readFormBody(new Request(URL_, { method: "POST", body: form }), 2 * MB))).body.code).toBe("too_large");
+    expect((await refusal(readFormBody(await multipart(form), 2 * MB))).body.code).toBe("too_large");
     expect((await refusal(readFormBody(post("x", { "content-type": "text/plain" }), MB))).body.code).toBe("bad_request");
   });
 });
