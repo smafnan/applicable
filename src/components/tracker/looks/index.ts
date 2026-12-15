@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { Dispatch } from "./dispatch/Dispatch";
+import { NightLine } from "./nightline/NightLine";
 import { Orbit } from "./orbit/Orbit";
 import { Plain } from "./Plain";
 import type { LookProps } from "./shared";
@@ -14,6 +15,7 @@ export interface Look {
 export const LOOKS: readonly Look[] = [
   { id: "orbit", name: "Orbit", component: Orbit },
   { id: "dispatch", name: "Dispatch", component: Dispatch },
+  { id: "nightline", name: "Night Line", component: NightLine },
   { id: "plain", name: "Plain", component: Plain },
 ];
 
