@@ -1,0 +1,442 @@
+/*
+ * Readout. One ink on black, one family of type: JetBrains Mono for figures
+ * and headings, IBM Plex Mono for reading. Nothing is said by colour here, so
+ * everything a colour would say is said by thickness, dashes and filled or
+ * hollow shapes. Both faces were already in the project.
+ */
+html:has(.tk[data-look="readout"]) {
+  background: #000;
+  color-scheme: dark;
+  scrollbar-color: #fff #000;
+}
+
+.tk[data-look="readout"] {
+  --tk-scheme: dark;
+  --tk-bg: #000;
+  --tk-surface: #000;
+  --tk-surface-2: #111;
+  --tk-field: #000;
+  --tk-ink: #fff;
+  --tk-ink-soft: #e8e8e8;
+  --tk-ink-dim: #a6a6a6;
+  --tk-line: #333;
+  --tk-line-strong: #fff;
+  --tk-accent: #fff;
+  --tk-accent-ink: #000;
+  --tk-focus: #fff;
+  --tk-danger: #fff;
+  --tk-danger-ink: #000;
+  --tk-overlay: rgb(0 0 0 / 0.84);
+
+  --tk-sent: #fff;
+  --tk-reply: #fff;
+  --tk-funnel: #fff;
+  --tk-grid: #2b2b2b;
+  --tk-s-draft: #fff;
+  --tk-s-ready: #fff;
+  --tk-s-applied: #fff;
+  --tk-s-screening: #fff;
+  --tk-s-interview: #fff;
+  --tk-s-offer: #fff;
+  --tk-s-accepted: #fff;
+  --tk-s-rejected: #fff;
+  --tk-s-withdrawn: #fff;
+  --tk-s-quiet: #fff;
+
+  --tk-font: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --tk-font-display: "JetBrains Mono Variable", ui-monospace, Consolas, monospace;
+  --tk-font-data: "JetBrains Mono Variable", ui-monospace, Consolas, monospace;
+  --tk-display-weight: 800;
+  --tk-radius: 0px;
+  --tk-radius-lg: 0px;
+  --tk-mark-radius: 0px;
+  --tk-shadow: 0 0 0 1px #fff;
+  --ro-ink: #fff;
+  font-size: 0.875rem;
+}
+
+.tk[data-look="readout"] .tk-nav { border-bottom: 1px solid #fff; }
+.tk[data-look="readout"] .tk-brand {
+  font-weight: 800;
+  letter-spacing: -0.06em;
+  text-transform: uppercase;
+}
+.tk[data-look="readout"] .tk-nav-links a,
+.tk[data-look="readout"] .tk-button,
+.tk[data-look="readout"] .tk-filter,
+.tk[data-look="readout"] .tk-data-switch button,
+.tk[data-look="readout"] .tk-looks-set button,
+.tk[data-look="readout"] .tk-looks-label,
+.tk[data-look="readout"] .tk-sample-flag {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.tk[data-look="readout"] .tk-button:hover,
+.tk[data-look="readout"] .tk-filter:hover { background: #fff; border-color: #fff; color: #000; }
+.tk[data-look="readout"] .tk-button-primary:hover { background: #000; color: #fff; filter: none; }
+.tk[data-look="readout"] .tk-looks { border-radius: 0; }
+
+/* A status is drawn the way its line is: thicker is further, dashes are silence, a bar is an ending. */
+.tk[data-look="readout"] .tk-status-mark {
+  --ro-w: 100%;
+  width: 0.75rem;
+  height: 0.75rem;
+  background: linear-gradient(var(--ro-ink), var(--ro-ink)) center / var(--ro-w) 100% no-repeat;
+}
+.tk[data-look="readout"] [data-status="applied"] .tk-status-mark { --ro-w: 2px; }
+.tk[data-look="readout"] [data-status="screening"] .tk-status-mark { --ro-w: 4px; }
+.tk[data-look="readout"] [data-status="interview"] .tk-status-mark { --ro-w: 7px; }
+.tk[data-look="readout"] [data-status="rejected"] .tk-status-mark,
+.tk[data-look="readout"] [data-status="withdrawn"] .tk-status-mark { background-size: 100% 2px; }
+.tk[data-look="readout"] [data-status="draft"] .tk-status-mark,
+.tk[data-look="readout"] [data-status="ready"] .tk-status-mark {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--ro-ink);
+}
+.tk[data-look="readout"] .tk-status[data-quiet] .tk-status-mark {
+  background: repeating-linear-gradient(to bottom, var(--ro-ink) 0 2px, transparent 2px 4px) center / var(--ro-w) 100% no-repeat;
+  box-shadow: none;
+}
+.tk[data-look="readout"] .tk-step[aria-pressed="true"] {
+  --ro-ink: #000;
+  border-color: #fff;
+  background: #fff;
+  box-shadow: none;
+  color: #000;
+}
+
+/* ---------------- the first screen ---------------- */
+
+.ro-first {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(20rem, 1fr) auto auto;
+  min-height: 100dvh;
+}
+.ro-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 1.25rem 2rem;
+  padding: 1rem var(--tk-gutter) 0.875rem;
+}
+.ro-figures > div { display: flex; flex-direction: column-reverse; gap: 0.375rem; }
+.ro-figures dd {
+  font-family: var(--tk-font-display);
+  font-size: clamp(2.75rem, min(1rem + 5.4vw, 9.5vh), 5.75rem);
+  font-weight: 800;
+  line-height: 0.82;
+  letter-spacing: -0.07em;
+  font-variant-numeric: tabular-nums;
+}
+.ro-zero { color: #454545; }
+.ro-figures dt {
+  color: var(--tk-ink-dim);
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-transform: uppercase;
+}
+
+.ro-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 2rem;
+  padding: 0.625rem var(--tk-gutter);
+  border-block: 1px solid #fff;
+}
+.ro-sort { display: flex; }
+.ro-sort button {
+  min-height: 2.25rem;
+  padding: 0 0.875rem;
+  border: 1px solid #fff;
+  margin-right: -1px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  transition: background-color 160ms, color 160ms;
+}
+.ro-sort button:hover { background: #2b2b2b; }
+.ro-sort button[aria-pressed="true"] { background: #fff; color: #000; }
+.ro-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1.25rem;
+  color: var(--tk-ink-dim);
+  font-size: 0.75rem;
+}
+.ro-key li { display: flex; align-items: center; gap: 0.5rem; }
+.ro-key-mark {
+  --ro-w: 100%;
+  width: 0.875rem;
+  height: 1rem;
+  background: linear-gradient(#fff, #fff) center / var(--ro-w) 100% no-repeat;
+}
+.ro-key-mark[data-kind="applied"] { --ro-w: 1px; }
+.ro-key-mark[data-kind="screening"] { --ro-w: 4px; }
+.ro-key-mark[data-kind="interview"] { --ro-w: 7px; }
+.ro-key-mark[data-kind="offer"] { --ro-w: 12px; }
+.ro-key-mark[data-kind="quiet"] { background: repeating-linear-gradient(to bottom, #fff 0 3px, transparent 3px 6px) center / 3px 100% no-repeat; }
+.ro-key-mark[data-kind="ended"] { background-size: 9px 2px; }
+
+.ro-wall {
+  position: relative;
+  margin: 1.5rem var(--tk-gutter) 2.25rem calc(var(--tk-gutter) + 4.5rem);
+}
+.ro-axis {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  width: 4.5rem;
+}
+.ro-axis span {
+  position: absolute;
+  right: 0.75rem;
+  color: var(--tk-ink-dim);
+  font-size: 0.6875rem;
+  line-height: 1;
+  white-space: nowrap;
+  translate: 0 -50%;
+}
+.ro-axis .ro-axis-now { color: #fff; font-weight: 700; text-transform: uppercase; }
+.ro-cols {
+  position: absolute;
+  inset: 0;
+  border-bottom: 2px solid #fff;
+  /* A hairline at the top of each of the twelve weeks. */
+  background: repeating-linear-gradient(to bottom, #2b2b2b 0 1px, transparent 1px calc(100% / 12));
+  cursor: crosshair;
+}
+.ro-col {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(100% / var(--n));
+  cursor: crosshair;
+  transform: translateX(calc(var(--slot-r, var(--slot-s)) * 100%));
+  transition: transform 900ms var(--tk-ease), background-color 120ms;
+  transition-delay: calc(var(--slot-s) * 14ms), 0ms;
+  outline-offset: -2px;
+}
+/* While scrolling re-sorts the wall, each line follows the scroll itself. */
+.ro-stage[data-sort] .ro-col { transition: background-color 120ms; }
+.ro-col svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: #fff;
+}
+.ro-col:hover { background: #1f1f1f; }
+.ro-col[data-on] { background: #fff; }
+.ro-col[data-on] svg { fill: #000; }
+.ro-col[data-on]:focus-visible { outline-color: #000; }
+/* Written, not sent: a hollow mark waiting on today's line. Sent with no date: a dashed stub. */
+.ro-col[data-kind]::before {
+  content: "";
+  position: absolute;
+  bottom: 0.375rem;
+  left: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-left: -0.25rem;
+  box-shadow: inset 0 0 0 1px #fff;
+}
+.ro-col[data-kind="off"]::before {
+  width: 2px;
+  height: 1.5rem;
+  margin-left: -1px;
+  background: repeating-linear-gradient(to bottom, #fff 0 2px, transparent 2px 5px);
+  box-shadow: none;
+}
+.ro-col[data-on][data-kind="unsent"]::before { box-shadow: inset 0 0 0 1px #000; }
+.ro-no {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  left: 0;
+  width: 100%;
+  color: var(--tk-ink-dim);
+  font-family: var(--tk-font-data);
+  font-size: 0.6875rem;
+  line-height: 1.25rem;
+  text-align: center;
+}
+.ro-col[data-on] .ro-no { background: #fff; color: #000; font-weight: 700; }
+.ro-print,
+.ro-cross {
+  position: absolute;
+  right: 0;
+  left: 0;
+  pointer-events: none;
+}
+.ro-print {
+  top: 100%;
+  height: 2px;
+  background: #fff;
+  opacity: 0;
+}
+.ro-cross {
+  top: var(--ro-y, 0%);
+  height: 1px;
+  background: #fff;
+  mix-blend-mode: difference;
+  opacity: 0;
+  transition: opacity 160ms;
+}
+.ro-cols:hover .ro-cross { opacity: 1; }
+.ro-axis span { transition: opacity 160ms; }
+.ro-wall:has(.ro-cols:hover) .ro-axis span:not(.ro-axis-now) { opacity: 0.3; }
+.ro-cross span {
+  position: absolute;
+  right: calc(100% + 0.5rem);
+  padding: 0.125rem 0.25rem;
+  background: #fff;
+  color: #000;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  translate: 0 -50%;
+}
+.ro-empty {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1.25rem;
+  margin: 1.5rem var(--tk-gutter);
+  padding: 2rem;
+  border: 1px dashed #fff;
+}
+.ro-empty p { max-width: 52ch; }
+
+.ro-readout {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  gap: 0.75rem 2rem;
+  min-height: 5rem;
+  padding: 0.875rem var(--tk-gutter);
+  border-block: 1px solid #fff;
+}
+.ro-readout-no {
+  font-family: var(--tk-font-display);
+  font-size: 2.25rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.06em;
+}
+.ro-readout-no span { color: var(--tk-ink-dim); font-size: 0.875rem; font-weight: 500; letter-spacing: 0; }
+.ro-readout-main { display: grid; gap: 0.25rem; min-width: 0; }
+.ro-readout-main strong {
+  font-family: var(--tk-font-display);
+  font-size: clamp(1.25rem, 1rem + 0.9vw, 1.75rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.ro-readout-main span { color: var(--tk-ink-dim); font-size: 0.8125rem; }
+.ro-readout-cells { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; }
+.ro-readout-cells div { display: grid; gap: 0.25rem; }
+.ro-readout-cells dt { color: var(--tk-ink-dim); font-size: 0.6875rem; text-transform: uppercase; }
+.ro-readout-cells dd { font-weight: 600; white-space: nowrap; }
+.ro-readout-cells dd[data-quiet] { padding: 0 0.25rem; background: #fff; color: #000; }
+
+.ro-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  padding: 0.75rem var(--tk-gutter) 1rem;
+}
+.ro-caption { color: var(--tk-ink-dim); font-size: 0.8125rem; text-wrap: pretty; }
+.ro-caption span:first-child { color: #fff; }
+.ro-hint-sort { display: none; }
+.ro-stage[data-sort] .ro-hint-sort { display: inline; }
+.ro-data { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+
+@media (max-width: 40rem) {
+  .ro-no { display: none; }
+  .ro-wall { margin-left: calc(var(--tk-gutter) + 3.25rem); margin-bottom: 1rem; }
+  .ro-axis { width: 3.25rem; }
+  .ro-axis span { right: 0.375rem; font-size: 0.625rem; }
+}
+@media (min-width: 48rem) {
+  .ro-readout { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+}
+@media (min-width: 64rem) {
+  .ro-stage[data-sort] { height: 300vh; }
+  .ro-stage[data-sort] .ro-first {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    min-height: 42rem;
+    /* The held screen has to fit a short window: the wall gives way first. */
+    grid-template-rows: auto auto auto minmax(9rem, 1fr) auto auto;
+  }
+  /* The corner under the first screen is left to the look chooser. */
+  .ro-foot { padding-bottom: 4.25rem; }
+}
+
+/* ---------------- below: a printed report ---------------- */
+
+.tk[data-look="readout"] .tk-sections { gap: clamp(2.5rem, 5vw, 4rem) clamp(1.5rem, 4vw, 4rem); }
+.tk[data-look="readout"] .tk-section {
+  padding-top: 1.25rem;
+  border-top: 2px solid #fff;
+}
+.tk[data-look="readout"] .tk-section-head h2 {
+  font-size: clamp(1.25rem, 0.95rem + 1.3vw, 2.125rem);
+  line-height: 1;
+  letter-spacing: -0.06em;
+  text-transform: uppercase;
+}
+/* The one block printed in reverse. */
+.tk[data-look="readout"] .tk-area-readings {
+  --tk-ink: #000;
+  --tk-ink-soft: #1f1f1f;
+  --tk-ink-dim: #4d4d4d;
+  --tk-line: #000;
+  --tk-line-strong: #000;
+  --ro-ink: #000;
+  padding: clamp(1.25rem, 3vw, 2.5rem);
+  border-top: 0;
+  background: #fff;
+  color: #000;
+}
+.tk[data-look="readout"] .tk-area-readings ::selection { background: #000; color: #fff; }
+.tk[data-look="readout"] .tk-readings li {
+  font-family: var(--tk-font-display);
+  font-size: clamp(0.9375rem, 0.85rem + 0.5vw, 1.25rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+/* Two series, one ink: sent is filled, the first answer is drawn hollow. */
+.tk[data-look="readout"] .tk-bar-reply,
+.tk[data-look="readout"] .tk-key-reply {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px #fff;
+}
+.tk[data-look="readout"] .tk-funnel-track { background: #1f1f1f; }
+.tk[data-look="readout"] .tk-due-item[data-late] .tk-due-when,
+.tk[data-look="readout"] .tk-link-danger,
+.tk[data-look="readout"] .tk-error {
+  padding: 0 0.25rem;
+  background: #fff;
+  color: #000;
+}
+.tk[data-look="readout"] .tk-due-item:hover,
+.tk[data-look="readout"] .tk-list tbody tr:hover,
+.tk[data-look="readout"] .tk-list tbody tr[data-selected] { background: #1f1f1f; }
+.tk[data-look="readout"] .tk-row-company,
+.tk[data-look="readout"] .tk-panel-title { letter-spacing: -0.04em; text-transform: uppercase; }
+.tk[data-look="readout"] .tk-table thead th { text-transform: uppercase; font-size: 0.6875rem; }
+.tk[data-look="readout"] .tk-panel { border-left: 2px solid #fff; box-shadow: none; }
+.tk[data-look="readout"] .tk-panel-form { border: 2px solid #fff; }
+.tk[data-look="readout"] .tk-tip { box-shadow: none; }
