@@ -22,6 +22,7 @@ import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { createStore as createVanillaStore } from "zustand/vanilla";
 import { normalizeDesignSpec, type DesignSpec } from "./design/spec";
 import { emptyProfile, newId } from "./resume";
+import { recordStatus } from "./tracker";
 import {
   AI_MODELS,
   DEFAULT_AI_MODEL,
@@ -40,6 +41,7 @@ import {
   masterProfileSchema,
   projectSchema,
   resumeDocSchema,
+  trackingSchema,
   settingsSchema,
   skillGroupSchema,
   type Application,
@@ -390,9 +392,21 @@ export function parseBackup(json: string): BackupParseResult {
 /* Pure record helpers                                                 */
 /* ------------------------------------------------------------------ */
 
-/** A deep copy of an application as a fresh draft. */
+/**
+ * A deep copy of an application as a fresh draft. What the tracker recorded
+ * about the original (its history, the day applied, the next step) stays with
+ * the original, so the copy is not counted as sent.
+ */
 export function duplicateApplicationRecord(source: Application, id: string, timestamp: string): Application {
-  return { ...structuredClone(source), id, createdAt: timestamp, updatedAt: timestamp, status: "draft" };
+  return {
+    ...structuredClone(source),
+    id,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    status: "draft",
+    history: [{ at: timestamp, status: "draft", note: "" }],
+    tracking: trackingSchema.parse({ source: source.tracking.source }),
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -722,13 +736,18 @@ export function createAppStore(options: AppStoreOptions): AppStore {
     updateProfile: (fn) => set((state) => ({ profile: { ...fn(state.profile ?? emptyProfile()), updatedAt: now() } })),
 
     addApplication: (app) =>
-      set((state) => ({ applications: [app, ...state.applications.filter((existing) => existing.id !== app.id)] })),
+      set((state) => {
+        // Every application starts its history with the status it arrives in.
+        const dated = app.history.length ? app : { ...app, history: [{ at: app.createdAt || now(), status: app.status, note: "" }] };
+        return { applications: [dated, ...state.applications.filter((existing) => existing.id !== app.id)] };
+      }),
 
     updateApplication: (id, fn) =>
       set((state) => {
         if (!state.applications.some((app) => app.id === id)) return state;
         return {
-          applications: state.applications.map((app) => (app.id === id ? { ...fn(app), id, updatedAt: now() } : app)),
+          // A change of status, made anywhere in the app, is written into the history with its date.
+          applications: state.applications.map((app) => (app.id === id ? { ...recordStatus(app, fn(app), now()), id, updatedAt: now() } : app)),
         };
       }),
 

@@ -458,15 +458,53 @@ export type GenerationOptions = z.infer<typeof generationOptionsSchema>;
 /* Application — one job, one tailored CV + cover letter               */
 /* ------------------------------------------------------------------ */
 
+/**
+ * How far along an application is, in the order it usually moves. "draft" and
+ * "ready" are before it is sent. "accepted", "rejected" and "withdrawn" end it.
+ * An application that has gone quiet keeps its status: that is worked out from
+ * its dates (see src/lib/tracker.ts).
+ */
 export const APPLICATION_STATUSES = [
   "draft",
   "ready",
   "applied",
+  "screening",
   "interview",
   "offer",
+  "accepted",
   "rejected",
+  "withdrawn",
 ] as const;
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
+
+/** One dated change of status. The list of them is the application's history. */
+export const statusChangeSchema = z.object({
+  /** When it happened (ISO date and time). */
+  at: z.string(),
+  status: z.enum(APPLICATION_STATUSES),
+  note: z.string().catch("").default(""),
+});
+export type StatusChange = z.infer<typeof statusChangeSchema>;
+
+/**
+ * What the tracker keeps about an application besides its documents. Every
+ * field has a default, so applications saved before the tracker existed, and
+ * backups made then, load as they are.
+ */
+export const trackingSchema = z.object({
+  /** The day it was sent (YYYY-MM-DD). Null when not sent yet, or sent before the tracker existed and not filled in. */
+  appliedOn: z.string().nullable().catch(null).default(null),
+  /** Where the posting was found: "LinkedIn", "Referral", "Company site". */
+  source: z.string().catch("").default(""),
+  /** Who to talk to there, as the user noted it. */
+  contact: z.string().catch("").default(""),
+  /** Pay as the posting or the recruiter put it. */
+  salary: z.string().catch("").default(""),
+  /** What to do next, and the day to do it by (YYYY-MM-DD). */
+  nextStep: z.string().catch("").default(""),
+  nextStepOn: z.string().nullable().catch(null).default(null),
+});
+export type Tracking = z.infer<typeof trackingSchema>;
 
 /** Whether the AI fact-check of a document finished ("incomplete": only the rule checks ran). */
 export const AUDIT_STATES = ["complete", "incomplete"] as const;
@@ -491,6 +529,11 @@ export const applicationSchema = z.object({
   notes: z.string().default(""),
   /** Whether the AI fact-check finished, per document. Absent for drafts saved before it was recorded (see aiCheckOf). */
   aiCheck: z.object({ resume: z.enum(AUDIT_STATES).optional(), letter: z.enum(AUDIT_STATES).optional() }).default({}),
+  /** "tailored": drafted in this app. "logged": sent elsewhere and only tracked here, so it has no documents. */
+  origin: z.enum(["tailored", "logged"]).catch("tailored").default("tailored"),
+  /** Dated status changes, oldest first. Empty for applications saved before the tracker existed. */
+  history: z.array(statusChangeSchema).catch([]).default([]),
+  tracking: trackingSchema.catch(() => trackingSchema.parse({})).default(() => trackingSchema.parse({})),
 });
 export type Application = z.infer<typeof applicationSchema>;
 

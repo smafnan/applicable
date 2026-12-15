@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
-import { LayoutDashboard, Palette, Plus, Settings2, UserRound, WifiOff } from "lucide-react";
+import { ChartNoAxesColumn, LayoutDashboard, Palette, Plus, Settings2, UserRound, WifiOff } from "lucide-react";
 import { Toaster, TooltipProvider } from "@/components/ui";
 import { configureApiClient } from "@/lib/api-client";
 import { engineLine } from "@/lib/engine-labels";
@@ -19,6 +19,7 @@ configureApiClient(() => {
 
 const NAV = [
   { href: "/", label: "Applications", short: "Home", icon: LayoutDashboard },
+  { href: "/tracker", label: "Tracker", short: "Tracker", icon: ChartNoAxesColumn },
   { href: "/profile", label: "My profile", short: "Profile", icon: UserRound },
   { href: "/designs", label: "Designs", short: "Designs", icon: Palette },
   { href: "/settings", label: "Settings", short: "Settings", icon: Settings2 },
@@ -82,6 +83,7 @@ function SideNav({ pathname }: { pathname: string | null }) {
 }
 
 function BottomNav({ pathname }: { pathname: string | null }) {
+  // Applications and the tracker on the left of the plus; the rest on the right.
   const left = NAV.slice(0, 2);
   const right = NAV.slice(2);
   const tab = (item: (typeof NAV)[number]) => {

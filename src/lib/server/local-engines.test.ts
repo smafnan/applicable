@@ -157,7 +157,8 @@ describe("finding Gemini", () => {
   const GOOGLE = '{ "security": { "auth": { "selectedType": "oauth-personal" } } }';
 
   it("looks for its script in npm's folders, and takes a configured path as it is", () => {
-    expect(geminiCandidates({ APPLICABLE_GEMINI_BIN: "D:/tools/gemini.js" })).toEqual([{ bin: "D:/tools/gemini.js", command: "D:/tools/gemini.js" }]);
+    expect(geminiCandidates({ APPLICABLE_GEMINI_BIN: "D:/tools/gemini.js" })).toEqual([{ bin: "D:/tools/gemini.js", command: "gemini" }]);
+    expect(geminiCandidates({ APPLICABLE_GEMINI_BIN: "D:/tools/gemini.exe" })).toEqual([{ bin: "D:/tools/gemini.exe", command: "D:/tools/gemini.exe" }]);
     const win = geminiCandidates({ APPDATA: "C:/Users/u/AppData/Roaming" }, "win32", "C:/Program Files/nodejs/node.exe");
     expect(win[0].bin.replace(/\\/g, "/")).toBe(SCRIPT);
     expect(win[0].command.replace(/\\/g, "/")).toBe("C:/Users/u/AppData/Roaming/npm/gemini.cmd");

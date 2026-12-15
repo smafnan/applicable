@@ -18,7 +18,7 @@ import { generateDocuments } from "@/lib/generate";
 import { missingSetup, useAiStatus } from "@/lib/hooks/use-ai-status";
 import { isProfileUsable, newId, profileToResume } from "@/lib/resume";
 import { flushAppStore, useAppStore, useHydrated } from "@/lib/store";
-import type { Application, GenerationOptions, JobAnalysis, JobKeyword, JobPosting, KeywordMatch, MasterProfile } from "@/lib/types";
+import { trackingSchema, type Application, type GenerationOptions, type JobAnalysis, type JobKeyword, type JobPosting, type KeywordMatch, type MasterProfile } from "@/lib/types";
 import { cn, countWords, hostnameOf, looksLikeUrl } from "@/lib/utils";
 
 export const DRAFT_KEY = "applicable:new-job-draft";
@@ -234,6 +234,9 @@ function Wizard() {
         baselineScore: baseline,
         notes: result.notes.join("\n"),
         aiCheck: result.aiCheck,
+        origin: "tailored",
+        history: [{ at: now, status: "draft", note: "" }],
+        tracking: trackingSchema.parse({}),
       };
       useAppStore.getState().addApplication(app);
       void flushAppStore();

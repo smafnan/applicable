@@ -45,9 +45,12 @@ const STATUS_BADGE: Record<ApplicationStatus, Pick<BadgeProps, "tone" | "variant
   draft: { tone: "neutral", variant: "outline" },
   ready: { tone: "neutral", variant: "soft" },
   applied: { tone: "accent", variant: "soft" },
+  screening: { tone: "accent", variant: "soft" },
   interview: { tone: "neutral", variant: "solid" },
   offer: { tone: "accent", variant: "solid" },
+  accepted: { tone: "accent", variant: "solid" },
   rejected: { tone: "neutral", variant: "outline" },
+  withdrawn: { tone: "neutral", variant: "outline" },
 };
 
 /** The word "fits", printed as the posting's plate and yours, sliding into register. */

@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./fonts";
 import "./globals.css";
-import { AppShell } from "@/components/shell/AppShell";
 
 export const metadata: Metadata = {
   title: { default: "Applicable", template: "%s · Applicable" },
@@ -18,7 +17,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className="h-full antialiased">
       <body className="min-h-full">
-        <AppShell>{children}</AppShell>
+        {children}
       </body>
     </html>
   );

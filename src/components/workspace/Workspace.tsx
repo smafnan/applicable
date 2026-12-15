@@ -64,7 +64,8 @@ import { usePrintShortcut } from "@/lib/hooks/use-print-shortcut";
 import { cn } from "@/lib/utils";
 import { documentFileStem, isProfileUsable, newId } from "@/lib/resume";
 import { useAppStore, useApplication, useHydrated, useStorageStatus } from "@/lib/store";
-import { APPLICATION_STATUSES, type Application, type ApplicationStatus, type CoverLetter, type GenerationOptions, type IntegrityFlag, type JobKeyword, type ResumeDoc, type SectionKey } from "@/lib/types";
+import { STATUS_LABEL } from "@/lib/tracker";
+import { APPLICATION_STATUSES, type Application, type CoverLetter, type GenerationOptions, type IntegrityFlag, type JobKeyword, type ResumeDoc, type SectionKey } from "@/lib/types";
 import { dismissFlag as withDismissed, uniqueFlags, withoutDismissed } from "./flags";
 import { CoverLetterEditor, LetterInsights, NoLetter } from "./LetterPanels";
 import { OptionsForm } from "./options";
@@ -73,14 +74,7 @@ import { ScorePanel } from "./ScorePanel";
 type DocKind = "cv" | "letter";
 type View = "edit" | "preview" | "score";
 
-export const STATUS_LABEL: Record<ApplicationStatus, string> = {
-  draft: "Draft",
-  ready: "Ready to send",
-  applied: "Applied",
-  interview: "Interview",
-  offer: "Offer",
-  rejected: "Closed",
-};
+export { STATUS_LABEL };
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 

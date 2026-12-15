@@ -1,0 +1,874 @@
+/*
+ * The tracker's structure. Every look shares these rules and changes only the
+ * `--tk-*` values and its own first screen. The values below are the plain look.
+ *
+ * Colour jobs:
+ *   --tk-sent / --tk-reply   the two series of the weekly chart
+ *   --tk-s-*                 one per status; always shown beside the status in words
+ *   --tk-accent              the one main action and the selected state
+ */
+.tk {
+  --tk-scheme: light;
+  --tk-bg: #e9eef1;
+  --tk-surface: #ffffff;
+  --tk-surface-2: #f3f6f8;
+  --tk-field: #ffffff;
+  --tk-ink: #0d1114;
+  --tk-ink-soft: #2a3036;
+  --tk-ink-dim: #55606a;
+  --tk-line: #d3dbe0;
+  --tk-line-strong: #97a4ae;
+  --tk-accent: #0d1114;
+  --tk-accent-ink: #ffffff;
+  --tk-focus: #1f3bff;
+  --tk-danger: #b3261e;
+  --tk-danger-ink: #ffffff;
+  --tk-overlay: rgb(13 17 20 / 0.5);
+
+  --tk-sent: #2f55d4;
+  --tk-reply: #c2620a;
+  --tk-funnel: #2f55d4;
+  --tk-grid: var(--tk-line);
+
+  --tk-s-draft: #7b8791;
+  --tk-s-ready: #55606a;
+  --tk-s-applied: #2f55d4;
+  --tk-s-screening: #0b8577;
+  --tk-s-interview: #b26a00;
+  --tk-s-offer: #1a8a3c;
+  --tk-s-accepted: #136b2e;
+  --tk-s-rejected: #c0392b;
+  --tk-s-withdrawn: #8a5a44;
+  --tk-s-quiet: #7b8791;
+
+  --tk-font: "Work Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tk-font-display: var(--tk-font);
+  --tk-font-data: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --tk-radius: 6px;
+  --tk-radius-lg: 12px;
+  --tk-mark-radius: 2px;
+  --tk-shadow: 0 1px 2px rgb(13 17 20 / 0.06), 0 14px 32px -16px rgb(13 17 20 / 0.28);
+  --tk-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --tk-gutter: clamp(1rem, 4vw, 3.5rem);
+
+  position: relative;
+  min-height: 100dvh;
+  background: var(--tk-bg);
+  color: var(--tk-ink);
+  color-scheme: var(--tk-scheme);
+  font-family: var(--tk-font);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  caret-color: var(--tk-focus);
+  accent-color: var(--tk-accent);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tk ::selection {
+  background: var(--tk-accent);
+  color: var(--tk-accent-ink);
+}
+.tk :focus-visible {
+  outline: 2px solid var(--tk-focus);
+  outline-offset: 2px;
+}
+.tk *,
+.tk-panel * {
+  scrollbar-color: var(--tk-line-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.tk [data-status="draft"] { --tk-s: var(--tk-s-draft); }
+.tk [data-status="ready"] { --tk-s: var(--tk-s-ready); }
+.tk [data-status="applied"] { --tk-s: var(--tk-s-applied); }
+.tk [data-status="screening"] { --tk-s: var(--tk-s-screening); }
+.tk [data-status="interview"] { --tk-s: var(--tk-s-interview); }
+.tk [data-status="offer"] { --tk-s: var(--tk-s-offer); }
+.tk [data-status="accepted"] { --tk-s: var(--tk-s-accepted); }
+.tk [data-status="rejected"] { --tk-s: var(--tk-s-rejected); }
+.tk [data-status="withdrawn"] { --tk-s: var(--tk-s-withdrawn); }
+
+.tk-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tk-dim { color: var(--tk-ink-dim); }
+.tk-num { text-align: right; }
+.tk-data,
+.tk-num {
+  font-family: var(--tk-font-data);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+}
+.tk-empty {
+  padding: 1.25rem 0;
+  color: var(--tk-ink-dim);
+  max-width: 44ch;
+}
+
+/* ---------------- buttons and links ---------------- */
+
+.tk-link {
+  color: var(--tk-ink);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  text-decoration-color: var(--tk-line-strong);
+  text-underline-offset: 0.25em;
+  transition: text-decoration-color 160ms;
+}
+.tk-link:hover { text-decoration-color: currentColor; }
+.tk-link-danger { color: var(--tk-danger); }
+
+.tk-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0 1rem;
+  border: 1px solid var(--tk-line-strong);
+  border-radius: var(--tk-radius);
+  background: transparent;
+  color: var(--tk-ink);
+  font-weight: 650;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  transition: background-color 160ms, border-color 160ms, color 160ms, transform 160ms var(--tk-ease);
+}
+.tk-button:hover { border-color: var(--tk-ink); }
+.tk-button:active { transform: translateY(1px); }
+.tk-button-primary {
+  border-color: var(--tk-accent);
+  background: var(--tk-accent);
+  color: var(--tk-accent-ink);
+}
+.tk-button-primary:hover { filter: brightness(1.08); }
+.tk-button-danger {
+  border-color: var(--tk-danger);
+  background: var(--tk-danger);
+  color: var(--tk-danger-ink);
+}
+
+/* ---------------- the frame every look can use ---------------- */
+
+.tk-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  padding: 0.875rem var(--tk-gutter);
+}
+.tk-brand {
+  font-family: var(--tk-font-display);
+  font-weight: 760;
+  font-size: 1.125rem;
+  letter-spacing: -0.03em;
+}
+.tk-nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin-right: auto;
+}
+.tk-nav-links a {
+  position: relative;
+  padding: 0.375rem 0;
+  color: var(--tk-ink-dim);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: color 160ms;
+}
+.tk-nav-links a:hover,
+.tk-nav-links a[aria-current="page"] { color: var(--tk-ink); }
+.tk-nav-links a::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--tk-accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 320ms var(--tk-ease);
+}
+.tk-nav-links a:hover::after,
+.tk-nav-links a[aria-current="page"]::after { transform: scaleX(1); }
+.tk-nav-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tk-data-switch,
+.tk-looks-set {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--tk-line-strong);
+  border-radius: calc(var(--tk-radius) + 2px);
+}
+.tk-data-switch button,
+.tk-looks-set button {
+  min-height: 2.125rem;
+  padding: 0 0.75rem;
+  border-radius: var(--tk-radius);
+  color: var(--tk-ink-dim);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background-color 160ms, color 160ms;
+}
+.tk-data-switch button:hover,
+.tk-looks-set button:hover { color: var(--tk-ink); }
+.tk-data-switch button[aria-pressed="true"],
+.tk-looks-set button[aria-pressed="true"] {
+  background: var(--tk-accent);
+  color: var(--tk-accent-ink);
+}
+.tk-filter-count {
+  font-family: var(--tk-font-data);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+/* Says, wherever the figures are, that they are made up. */
+.tk-sample-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px dashed var(--tk-line-strong);
+  border-radius: var(--tk-radius);
+  color: var(--tk-ink-soft);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* The chooser between looks: a dock at the foot of the screen, there until one is picked. */
+.tk-looks {
+  position: fixed;
+  left: 50%;
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.375rem 0.375rem 0.375rem 0.875rem;
+  border: 1px solid var(--tk-line-strong);
+  border-radius: calc(var(--tk-radius) + 6px);
+  background: var(--tk-surface);
+  box-shadow: var(--tk-shadow);
+  transform: translateX(-50%);
+}
+.tk-looks-label {
+  color: var(--tk-ink-dim);
+  font-size: 0.75rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.tk-looks-set {
+  border: 0;
+  padding: 0;
+  overflow-x: auto;
+}
+@media (max-width: 40rem) {
+  .tk-looks-label { display: none; }
+  .tk-looks { padding-left: 0.375rem; }
+}
+
+.tk-skeleton {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  color: var(--tk-ink-dim);
+  font-size: 0.875rem;
+}
+
+/* ---------------- sections ---------------- */
+
+.tk-sections {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: clamp(2.5rem, 6vw, 5rem) clamp(1.5rem, 4vw, 4rem);
+  padding: clamp(3rem, 8vw, 6rem) var(--tk-gutter) 9rem;
+}
+.tk-section { grid-column: 1 / -1; min-width: 0; }
+.tk-section-head { margin-bottom: 1.5rem; max-width: 60ch; }
+.tk-section-head h2 {
+  font-family: var(--tk-font-display);
+  font-size: clamp(1.375rem, 1.1rem + 1vw, 1.875rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.tk-section-head p {
+  margin-top: 0.5rem;
+  color: var(--tk-ink-dim);
+  text-wrap: pretty;
+}
+@media (min-width: 64rem) {
+  .tk-area-activity { grid-column: 1 / span 7; }
+  .tk-area-funnel { grid-column: 8 / -1; }
+  .tk-area-due { grid-column: 1 / span 5; }
+  .tk-area-sources { grid-column: 6 / -1; }
+}
+
+.tk-readings {
+  display: grid;
+  gap: 0.75rem;
+  counter-reset: reading;
+}
+.tk-readings li {
+  display: grid;
+  grid-template-columns: 2.25rem 1fr;
+  align-items: baseline;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--tk-line);
+  counter-increment: reading;
+  text-wrap: pretty;
+}
+.tk-readings li::before {
+  content: counter(reading, decimal-leading-zero);
+  color: var(--tk-ink-dim);
+  font-family: var(--tk-font-data);
+  font-size: 0.75rem;
+}
+
+/* ---------------- charts ---------------- */
+
+.tk-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+}
+.tk-legend {
+  display: flex;
+  gap: 1.25rem;
+  color: var(--tk-ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.tk-legend li { display: flex; align-items: center; gap: 0.5rem; }
+.tk-key {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: var(--tk-mark-radius);
+}
+.tk-key-sent { background: var(--tk-sent); }
+.tk-key-reply { background: var(--tk-reply); }
+
+.tk-weeks {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 0.75rem;
+}
+.tk-weeks-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 13rem;
+  color: var(--tk-ink-dim);
+  font-family: var(--tk-font-data);
+  font-size: 0.6875rem;
+  line-height: 1;
+  text-align: right;
+}
+.tk-weeks-scale span:first-child { transform: translateY(-0.3em); }
+.tk-weeks-scale span:nth-child(2) { transform: translateY(0); }
+.tk-weeks-scale span:last-child { transform: translateY(0.3em); }
+.tk-weeks-plot {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  /* Three quiet gridlines behind the bars: the top of the scale, half, and the baseline. */
+  background:
+    linear-gradient(var(--tk-grid), var(--tk-grid)) 0 0 / 100% 1px no-repeat,
+    linear-gradient(var(--tk-grid), var(--tk-grid)) 0 6.5rem / 100% 1px no-repeat,
+    linear-gradient(var(--tk-line-strong), var(--tk-line-strong)) 0 13rem / 100% 1px no-repeat;
+}
+.tk-week {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  outline-offset: -2px;
+}
+.tk-week-bars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  height: 13rem;
+  transition: background-color 160ms;
+}
+.tk-week:hover .tk-week-bars,
+.tk-week:focus-visible .tk-week-bars { background: color-mix(in srgb, var(--tk-ink) 7%, transparent); }
+.tk-bar {
+  width: min(0.75rem, 34%);
+  border-radius: 4px 4px 0 0;
+  transform-origin: 50% 100%;
+}
+.tk-bar-sent { background: var(--tk-sent); }
+.tk-bar-reply { background: var(--tk-reply); }
+.tk-week-label {
+  height: 1.75rem;
+  padding-top: 0.5rem;
+  overflow: visible;
+  color: var(--tk-ink-dim);
+  font-family: var(--tk-font-data);
+  font-size: 0.6875rem;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+}
+.tk-tip {
+  position: absolute;
+  bottom: calc(100% - 12.5rem);
+  left: 50%;
+  z-index: 5;
+  display: grid;
+  gap: 0.125rem;
+  width: max-content;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--tk-line-strong);
+  border-radius: var(--tk-radius);
+  background: var(--tk-surface);
+  box-shadow: var(--tk-shadow);
+  color: var(--tk-ink);
+  font-size: 0.75rem;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 4px);
+  transition: opacity 140ms, transform 220ms var(--tk-ease);
+}
+.tk-tip strong { font-weight: 700; }
+.tk-tip span { color: var(--tk-ink-soft); font-family: var(--tk-font-data); }
+.tk-week:hover .tk-tip,
+.tk-week:focus-visible .tk-tip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.tk-week:first-child .tk-tip { left: 0; transform: translate(0, 4px); }
+.tk-week:first-child:hover .tk-tip,
+.tk-week:first-child:focus-visible .tk-tip { transform: translate(0, 0); }
+.tk-week:last-child .tk-tip { left: auto; right: 0; transform: translate(0, 4px); }
+.tk-week:last-child:hover .tk-tip,
+.tk-week:last-child:focus-visible .tk-tip { transform: translate(0, 0); }
+
+.tk-funnel { display: grid; gap: 1.125rem; }
+.tk-funnel-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "label value" "track track";
+  align-items: baseline;
+  gap: 0.375rem 1rem;
+}
+.tk-funnel-label { grid-area: label; font-weight: 650; }
+.tk-funnel-track {
+  grid-area: track;
+  display: block;
+  height: 0.875rem;
+  border-left: 1px solid var(--tk-line-strong);
+  background: color-mix(in srgb, var(--tk-ink) 6%, transparent);
+  border-radius: 0 4px 4px 0;
+}
+.tk-funnel-bar {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--tk-funnel);
+  transform-origin: 0 50%;
+}
+.tk-funnel-value {
+  grid-area: value;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-family: var(--tk-font-data);
+  font-variant-numeric: tabular-nums;
+}
+.tk-funnel-value strong { font-size: 1.125rem; font-weight: 700; }
+.tk-funnel-value span { color: var(--tk-ink-dim); font-size: 0.75rem; }
+
+/* ---------------- tables ---------------- */
+
+.tk-table-wrap { overflow-x: auto; }
+.tk-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.tk-table th,
+.tk-table td {
+  padding: 0.75rem 0.75rem 0.75rem 0;
+  border-bottom: 1px solid var(--tk-line);
+  text-align: left;
+  vertical-align: middle;
+}
+.tk-table th:last-child,
+.tk-table td:last-child { padding-right: 0; }
+.tk-table thead th {
+  padding-top: 0;
+  padding-bottom: 0.5rem;
+  border-bottom-color: var(--tk-line-strong);
+  color: var(--tk-ink-dim);
+  font-family: var(--tk-font);
+  font-size: 0.75rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.tk-table tbody th { font-weight: 650; }
+.tk-table .tk-num { text-align: right; }
+
+.tk-inline { display: flex; align-items: center; gap: 0.625rem; min-width: 7rem; }
+.tk-inline-bar {
+  height: 0.5rem;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+  background: var(--tk-sent);
+  transform-origin: 0 50%;
+}
+.tk-inline-value { font-family: var(--tk-font-data); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+
+.tk-due { display: grid; }
+.tk-due-item {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  gap: 1rem;
+  align-items: baseline;
+  width: 100%;
+  padding: 0.875rem 0;
+  border-bottom: 1px solid var(--tk-line);
+  text-align: left;
+  transition: padding-left 320ms var(--tk-ease), background-color 160ms;
+}
+.tk-due li:first-child .tk-due-item { border-top: 1px solid var(--tk-line-strong); }
+.tk-due-item:hover { padding-left: 0.5rem; background: color-mix(in srgb, var(--tk-ink) 5%, transparent); }
+.tk-due-when {
+  color: var(--tk-ink-soft);
+  font-family: var(--tk-font-data);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.tk-due-item[data-late] .tk-due-when { color: var(--tk-danger); }
+.tk-due-text { font-weight: 600; text-wrap: pretty; }
+
+/* ---------------- the list ---------------- */
+
+.tk-catalogue-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1.25rem;
+}
+.tk-filters { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.tk-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.125rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--tk-line-strong);
+  border-radius: var(--tk-radius);
+  color: var(--tk-ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: background-color 160ms, color 160ms, border-color 160ms;
+}
+.tk-filter:hover { border-color: var(--tk-ink); color: var(--tk-ink); }
+.tk-filter[aria-pressed="true"] {
+  border-color: var(--tk-accent);
+  background: var(--tk-accent);
+  color: var(--tk-accent-ink);
+}
+.tk-search input,
+.tk-fields input,
+.tk-fields select,
+.tk-fields textarea {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--tk-line-strong);
+  border-radius: var(--tk-radius);
+  background: var(--tk-field);
+  color: var(--tk-ink);
+  font: inherit;
+  font-size: 0.875rem;
+  color-scheme: var(--tk-scheme);
+  transition: border-color 160ms;
+}
+.tk-search input { width: min(20rem, 100%); }
+.tk-search { flex: 0 1 20rem; }
+.tk-search input:hover,
+.tk-fields input:hover,
+.tk-fields select:hover,
+.tk-fields textarea:hover { border-color: var(--tk-ink-soft); }
+.tk-search input::placeholder,
+.tk-fields input::placeholder { color: var(--tk-ink-dim); opacity: 1; }
+
+.tk-sort {
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted var(--tk-line-strong);
+  text-underline-offset: 0.3em;
+}
+.tk-sort:hover,
+.tk-sort[data-active] { color: var(--tk-ink); text-decoration-style: solid; text-decoration-color: currentColor; }
+
+.tk-list tbody tr { transition: background-color 160ms; }
+.tk-list tbody tr:hover,
+.tk-list tbody tr[data-selected] { background: color-mix(in srgb, var(--tk-ink) 5%, transparent); }
+.tk-list tbody th { padding-left: 0.5rem; }
+.tk-row-open {
+  display: grid;
+  gap: 0.125rem;
+  width: 100%;
+  text-align: left;
+}
+.tk-row-company { font-weight: 700; transition: transform 320ms var(--tk-ease); }
+.tk-list tbody tr:hover .tk-row-company { transform: translateX(0.25rem); }
+.tk-row-role { color: var(--tk-ink-dim); font-size: 0.8125rem; font-weight: 500; }
+.tk-next { max-width: 18rem; font-size: 0.8125rem; }
+@media (max-width: 52rem) {
+  .tk-list th:nth-child(5),
+  .tk-list td:nth-child(5),
+  .tk-list th:nth-child(6),
+  .tk-list td:nth-child(6) { display: none; }
+}
+@media (max-width: 36rem) {
+  .tk-list th:nth-child(4),
+  .tk-list td:nth-child(4) { display: none; }
+}
+
+.tk-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tk-status-mark {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: var(--tk-mark-radius);
+  background: var(--tk-s, var(--tk-ink-dim));
+}
+/* Gone quiet: the same stage, drawn hollow. */
+.tk-status[data-quiet] .tk-status-mark {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--tk-s-quiet);
+}
+.tk-status-note { color: var(--tk-ink-dim); font-weight: 500; }
+
+/* ---------------- the panel for one application, and the form ---------------- */
+
+.tk-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--tk-overlay);
+}
+.tk-panel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 51;
+  display: flex;
+  flex-direction: column;
+  width: min(31rem, 100vw);
+  border-left: 1px solid var(--tk-line-strong);
+  background: var(--tk-surface);
+  box-shadow: var(--tk-shadow);
+  color: var(--tk-ink);
+}
+.tk-panel-form {
+  inset: 50% auto auto 50%;
+  width: min(36rem, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  border: 1px solid var(--tk-line-strong);
+  border-radius: var(--tk-radius-lg);
+  transform: translate(-50%, -50%);
+}
+.tk-overlay[data-state="open"] { animation: tk-fade 200ms ease-out; }
+.tk-overlay[data-state="closed"] { animation: tk-fade 160ms ease-in reverse; }
+.tk-panel[data-state="open"] { animation: tk-slide 420ms var(--tk-ease); }
+.tk-panel[data-state="closed"] { animation: tk-slide 200ms ease-in reverse; }
+.tk-panel-form[data-state="open"] { animation: tk-rise 360ms var(--tk-ease); }
+.tk-panel-form[data-state="closed"] { animation: tk-rise 160ms ease-in reverse; }
+@keyframes tk-fade {
+  from { opacity: 0; }
+}
+@keyframes tk-slide {
+  from { opacity: 0; transform: translateX(2.5rem); }
+}
+@keyframes tk-rise {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 1.25rem)); }
+}
+
+.tk-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.5rem 1.5rem 1.25rem;
+  border-bottom: 1px solid var(--tk-line);
+}
+.tk-panel-title {
+  font-family: var(--tk-font-display);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.tk-panel-sub { margin-top: 0.375rem; color: var(--tk-ink-dim); font-size: 0.875rem; text-wrap: pretty; }
+.tk-close {
+  display: grid;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border: 1px solid var(--tk-line-strong);
+  border-radius: var(--tk-radius);
+  color: var(--tk-ink);
+  transition: background-color 160ms, transform 320ms var(--tk-ease);
+}
+.tk-close:hover { background: color-mix(in srgb, var(--tk-ink) 8%, transparent); transform: rotate(90deg); }
+.tk-panel-body {
+  display: grid;
+  align-content: start;
+  gap: 1.5rem;
+  padding: 1.5rem;
+  overflow-y: auto;
+}
+.tk-note {
+  padding: 0.75rem 1rem;
+  border: 1px dashed var(--tk-line-strong);
+  border-radius: var(--tk-radius);
+  color: var(--tk-ink-soft);
+  font-size: 0.8125rem;
+}
+.tk-steps legend,
+.tk-history h3,
+.tk-fields label > span {
+  display: block;
+  margin-bottom: 0.5rem;
+  color: var(--tk-ink-dim);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+.tk-step-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.375rem; }
+.tk-step {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--tk-line);
+  border-radius: var(--tk-radius);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: left;
+  transition: border-color 160ms, background-color 160ms;
+}
+.tk-step:hover { border-color: var(--tk-ink-soft); }
+.tk-step[aria-pressed="true"] {
+  border-color: var(--tk-ink);
+  background: color-mix(in srgb, var(--tk-ink) 8%, transparent);
+  box-shadow: inset 0 0 0 1px var(--tk-ink);
+}
+.tk-steps:disabled .tk-step:not([aria-pressed="true"]),
+.tk-fields:disabled { opacity: 0.55; }
+.tk-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.tk-fields label { display: block; min-width: 0; }
+.tk-fields .tk-wide { grid-column: 1 / -1; }
+.tk-fields textarea { resize: vertical; line-height: 1.5; }
+@media (max-width: 30rem) {
+  .tk-fields { grid-template-columns: minmax(0, 1fr); }
+  .tk-step-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.tk-history ol { display: grid; }
+.tk-history li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--tk-line);
+  font-size: 0.875rem;
+}
+.tk-history-what { font-weight: 600; }
+.tk-history time { color: var(--tk-ink-dim); font-family: var(--tk-font-data); font-size: 0.75rem; }
+.tk-history > p { margin-top: 0.75rem; font-size: 0.8125rem; }
+.tk-danger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--tk-line);
+  font-size: 0.8125rem;
+}
+.tk-danger > span { flex: 1 1 100%; }
+.tk-error { color: var(--tk-danger); font-size: 0.8125rem; font-weight: 600; }
+.tk-form-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+/* ---------------- the plain look's own first screen ---------------- */
+
+.tk-plain-top {
+  display: grid;
+  gap: 2rem;
+  padding: clamp(2rem, 6vw, 4rem) var(--tk-gutter) 0;
+}
+.tk-plain-top h1 {
+  font-size: clamp(2rem, 1.4rem + 2.6vw, 3.25rem);
+  font-weight: 760;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  max-width: 18ch;
+  text-wrap: balance;
+}
+.tk-plain-top > p { max-width: 56ch; color: var(--tk-ink-soft); }
+.tk-plain-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem 3rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--tk-line-strong);
+}
+.tk-plain-figures div { display: grid; gap: 0.125rem; }
+.tk-plain-figures dt { color: var(--tk-ink-dim); font-size: 0.8125rem; font-weight: 600; }
+.tk-plain-figures dd {
+  font-family: var(--tk-font-data);
+  font-size: 1.75rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tk *,
+  .tk *::before,
+  .tk *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

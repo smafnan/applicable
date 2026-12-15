@@ -280,7 +280,8 @@ export function geminiCandidates(
   execPath: string = process.execPath,
 ): GeminiCandidate[] {
   const set = env.APPLICABLE_GEMINI_BIN?.trim();
-  if (set) return [{ bin: set, command: set }];
+  // A script cannot be started in a terminal by its path, so the sign-in uses the command on the PATH.
+  if (set) return [{ bin: set, command: /\.[cm]?js$/i.test(set) ? "gemini" : set }];
   const win = platform === "win32";
   return npmRoots(env, platform, execPath).map((root) => ({
     bin: join(root, "@google", "gemini-cli", "bundle", "gemini.js"),
