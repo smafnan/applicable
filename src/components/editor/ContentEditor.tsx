@@ -202,7 +202,7 @@ function SectionCard({ id, title, count, open, onOpen, layout, sectionKey, child
         <button type="button" aria-expanded={open} onClick={() => onOpen(open ? null : id)} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-1.5 text-left">
           <ChevronDown aria-hidden="true" className={cn("size-[1.125rem] shrink-0 text-ink-faint transition-transform", !open && "-rotate-90")} />
           <span className="truncate text-[0.9375rem] font-bold text-ink">{title}</span>
-          {count ? <span className="rounded-full bg-neutral-soft px-2 py-0.5 text-[0.6875rem] font-bold text-neutral-ink">{count}</span> : null}
+          {count ? <span className="rounded-[3px] bg-neutral-soft px-2 py-0.5 text-[0.6875rem] font-bold text-neutral-ink">{count}</span> : null}
           {hidden ? <span className="text-[0.6875rem] font-semibold text-ink-faint">Hidden</span> : null}
         </button>
         {layout && sectionKey ? (

@@ -88,16 +88,16 @@ export function LetterInsights({ letter, keywords, matches, length, flags, onDis
     <div className="space-y-7">
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-card border border-line bg-surface p-4 shadow-card">
-          <p className="text-eyebrow text-ink-faint">Length</p>
+          <p className="text-xs font-bold text-ink-muted">Length</p>
           <p className="text-numeral mt-1 text-[1.75rem] text-ink">{words}</p>
           <p className={cn("text-xs font-semibold", inRange ? "text-matched-ink" : "text-attention-ink")}>
             {inRange ? "Right length" : words < min ? "A little short" : "A little long"} · aim for {min}–{max} words
           </p>
         </div>
         <div className="rounded-card border border-line bg-surface p-4 shadow-card">
-          <p className="text-eyebrow text-ink-faint">Job keywords</p>
+          <p className="text-xs font-bold text-ink-muted">Job keywords</p>
           <p className="text-numeral mt-1 text-[1.75rem] text-ink">{used.length}</p>
-          <p className="text-xs font-semibold text-ink-muted">woven in naturally — a letter should not be a keyword list</p>
+          <p className="text-xs font-semibold text-ink-muted">woven in naturally; a letter should not be a keyword list</p>
         </div>
       </div>
 

@@ -40,7 +40,7 @@ export interface CalloutProps {
 export function Callout({ variant = "info", title, children, icon, action, onDismiss, role, className }: CalloutProps) {
   const Icon = ICONS[variant];
   return (
-    <div role={role} className={cn("flex gap-3 rounded-2xl border p-4 text-sm", TONE_SOFT[TONE_OF[variant]], className)}>
+    <div role={role} className={cn("flex gap-3 rounded-card border p-4 text-sm", TONE_SOFT[TONE_OF[variant]], className)}>
       <span aria-hidden="true" className="mt-0.5 flex shrink-0 [&_svg]:size-[1.125rem]">
         {icon ?? <Icon />}
       </span>

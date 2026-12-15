@@ -2,27 +2,25 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { clamp, cn } from "@/lib/utils";
-import { TONE_ICON, scoreLabel, scoreTone, type Tone } from "./tones";
+import { scoreLabel } from "./tones";
 
 export interface ScoreRingProps {
   /** 0–100, or `null` when there is no score yet. */
   value: number | null;
-  /** Diameter in px, 32–160. */
+  /** Side of the mark in px, 32–160. */
   size?: number;
-  /** Ring thickness in px. Defaults to a thickness that suits the size. */
-  strokeWidth?: number;
   /** What the score measures, for assistive tech. */
   label?: string;
   /** Small caption under the number; shown from 88px up. */
   caption?: ReactNode;
-  /** Override the colour band (≥80 emerald, ≥65 teal, ≥45 amber, else rose). */
-  tone?: Tone;
-  /** Count up and sweep the ring when the value appears or changes. */
+  /** Count up and slide the plates into place when the value appears or changes. */
   animate?: boolean;
   className?: string;
 }
 
 const DURATION_MS = 850;
+/** Side of one ink plate as a share of the mark. The rest is how far the plates can drift apart. */
+const PLATE = 0.64;
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 
 function prefersReducedMotion(): boolean {
@@ -30,24 +28,15 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * The match score as a ring with the number in the display face.
- * Colour follows the score band so a glance is enough.
+ * The match score as a register mark: the posting's blue plate and your yellow
+ * plate, printed over each other. The better the match, the closer they sit —
+ * at 100 they lie in perfect register and the mark is one green square; a weak
+ * match leaves blue and yellow showing at the corners. The number is printed
+ * on top in key black.
  */
-export function ScoreRing({
-  value,
-  size = 64,
-  strokeWidth,
-  label = "Match score",
-  caption,
-  tone,
-  animate = true,
-  className,
-}: ScoreRingProps) {
-  const diameter = clamp(Math.round(size), 32, 160);
+export function ScoreRing({ value, size = 64, label = "Match score", caption, animate = true, className }: ScoreRingProps) {
+  const side = clamp(Math.round(size), 32, 160);
   const target = value === null || Number.isNaN(value) ? null : clamp(Math.round(value), 0, 100);
-  const stroke = strokeWidth ?? Math.max(3, Math.round(diameter * 0.085));
-  const radius = (diameter - stroke) / 2;
-  const circumference = 2 * Math.PI * radius;
 
   const [shown, setShown] = useState<number>(animate ? 0 : (target ?? 0));
   const shownRef = useRef(shown);
@@ -73,53 +62,41 @@ export function ScoreRing({
     return () => cancelAnimationFrame(frame);
   }, [target, animate]);
 
-  const resolvedTone = tone ?? scoreTone(target);
-  const fontSize = Math.max(11, Math.round(diameter * (target === 100 ? 0.3 : 0.34)));
-  const showCaption = caption !== undefined && caption !== null && diameter >= 88;
+  const plate = Math.round(side * PLATE);
+  const travel = side - plate;
+  // No score yet: show the plates a fixed third apart, as outlines.
+  const drift = target === null ? travel * 0.34 : travel * (1 - shown / 100);
+  const lead = (travel - drift) / 2;
+  const fontSize = Math.max(12, Math.round(side * (target === 100 ? 0.3 : 0.36)));
+  const showCaption = caption !== undefined && caption !== null && side >= 88;
   const accessibleLabel =
     target === null ? `${label}: not scored yet` : `${label}: ${target} out of 100, ${scoreLabel(target).toLowerCase()}`;
+  const plateBox = (offset: number) => ({ width: plate, height: plate, left: offset, top: offset });
 
   return (
     <div
       role="img"
       aria-label={accessibleLabel}
-      className={cn("relative inline-flex shrink-0 items-center justify-center", TONE_ICON[resolvedTone], className)}
-      style={{ width: diameter, height: diameter }}
+      className={cn("relative isolate inline-flex shrink-0 items-center justify-center", className)}
+      style={{ width: side, height: side }}
     >
-      <svg width={diameter} height={diameter} viewBox={`0 0 ${diameter} ${diameter}`} className="-rotate-90" aria-hidden="true">
-        <circle
-          cx={diameter / 2}
-          cy={diameter / 2}
-          r={radius}
-          fill="none"
-          strokeWidth={stroke}
-          className="stroke-ink/8"
-          strokeDasharray={target === null ? `${stroke * 0.9} ${stroke * 1.4}` : undefined}
-        />
-        {target === null ? null : (
-          <circle
-            cx={diameter / 2}
-            cy={diameter / 2}
-            r={radius}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={stroke}
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={circumference * (1 - shown / 100)}
-            opacity={shown < 0.5 ? 0 : 1}
-          />
-        )}
-      </svg>
-      <span aria-hidden="true" className="absolute inset-0 flex flex-col items-center justify-center text-ink">
+      {target === null ? (
+        <>
+          <span aria-hidden="true" className="absolute rounded-[1px] border border-dashed border-ask" style={plateBox(lead)} />
+          <span aria-hidden="true" className="absolute rounded-[1px] border border-dashed border-you-line" style={plateBox(lead + drift)} />
+        </>
+      ) : (
+        <>
+          <span aria-hidden="true" className="absolute rounded-[1px] bg-[#3bb2e6]" style={plateBox(lead)} />
+          <span aria-hidden="true" className="absolute rounded-[1px] bg-you mix-blend-multiply" style={plateBox(lead + drift)} />
+        </>
+      )}
+      <span aria-hidden="true" className={cn("relative flex flex-col items-center", target === null ? "text-ink-muted" : "text-ink")}>
         <span className="text-numeral" style={{ fontSize }}>
           {target === null ? "–" : Math.round(shown)}
         </span>
         {showCaption ? (
-          <span
-            className="mt-1 font-sans font-semibold tracking-wide text-ink-muted uppercase"
-            style={{ fontSize: Math.max(9, Math.round(diameter * 0.075)) }}
-          >
+          <span className="mt-1 font-bold tracking-wide uppercase" style={{ fontSize: Math.max(9, Math.round(side * 0.075)) }}>
             {caption}
           </span>
         ) : null}

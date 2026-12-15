@@ -53,6 +53,49 @@ describe("AI status", () => {
     expect(aiStatusFrom({ hydrated: true, apiKey: "", accessCode: "letmein", server: { ...locked, serverKey: false } })).toMatchObject({ ready: false, needsAccessCode: false, needsKey: true });
   });
 
+  describe("on the user's own computer, where the Claude plan and a local model can be used", () => {
+    const noKey: StatusResponse = { ...serverWithKey, serverKey: false };
+    const here = (claude: boolean, models: string[] | null): StatusResponse => ({
+      ...noKey,
+      local: {
+        claudePlan: { installed: true, signedIn: claude, plan: claude ? "max" : null, usage: null },
+        ollama: { running: models !== null, models: (models ?? []).map((name) => ({ name, sizeBytes: 1, parameters: "", vision: false })), defaultModel: models?.[0] ?? null },
+      },
+    });
+    const status = (server: StatusResponse, extra: Partial<Parameters<typeof aiStatusFrom>[0]> = {}) => aiStatusFrom({ hydrated: true, apiKey: "", accessCode: "", server, ...extra });
+
+    it("automatic: a key first, then the Claude plan, then a local model", () => {
+      expect(status(here(true, ["qwen3.5:9b"]), { apiKey: "sk-ant-x" })).toMatchObject({ ready: true, engine: "api", keySource: "user" });
+      expect(status(here(true, ["qwen3.5:9b"]))).toMatchObject({ ready: true, engine: "claude-plan", keySource: null, needsKey: false });
+      expect(status(here(false, ["qwen3.5:9b"]))).toMatchObject({ ready: true, engine: "local" });
+      // Nothing is ready: on this computer that is not a call for an API key.
+      const none = status(here(false, null));
+      expect(none).toMatchObject({ ready: false, engine: null, needsKey: false, needsEngine: true });
+      expect(missingSetup(none)).toBe("engine");
+    });
+
+    it("a named engine is ready only when that engine is", () => {
+      expect(status(here(false, ["qwen3.5:9b"]), { engine: "claude-plan" })).toMatchObject({ ready: false, needsEngine: true, engine: null });
+      expect(status(here(true, null), { engine: "claude-plan", apiKey: "sk-ant-x" })).toMatchObject({ ready: true, engine: "claude-plan", keySource: null });
+      expect(status(here(true, []), { engine: "local" })).toMatchObject({ ready: false, needsEngine: true });
+      expect(status(here(true, ["qwen3.5:9b"]), { engine: "local", localModel: "gone:1b" })).toMatchObject({ ready: false, needsEngine: true });
+      expect(status(here(true, ["qwen3.5:9b"]), { engine: "local", localModel: "qwen3.5:9b" })).toMatchObject({ ready: true, engine: "local" });
+      const wantsKey = status(here(true, ["qwen3.5:9b"]), { engine: "api" });
+      expect(wantsKey).toMatchObject({ ready: false, needsKey: true, needsEngine: false });
+      expect(missingSetup(wantsKey)).toBe("key");
+    });
+
+    it("elsewhere, a choice made for another computer counts as automatic", () => {
+      expect(status(serverWithKey, { engine: "claude-plan" })).toMatchObject({ ready: true, engine: "api", keySource: "server" });
+      expect(status(noKey, { engine: "local" })).toMatchObject({ ready: false, needsKey: true, needsEngine: false });
+    });
+
+    it("an unknown server is not taken to have the Claude plan", () => {
+      expect(aiStatusFrom({ hydrated: true, apiKey: "sk-ant-x", accessCode: "", server: null, engine: "claude-plan" })).toMatchObject({ ready: null, engine: null });
+      expect(aiStatusFrom({ hydrated: true, apiKey: "sk-ant-x", accessCode: "", server: null, engine: "auto" })).toMatchObject({ ready: true, engine: "api" });
+    });
+  });
+
   it("says what is missing for the pages' connect callouts", () => {
     const locked: StatusResponse = { ...serverWithKey, accessCodeRequired: true };
     const missing = (apiKey: string, accessCode: string, server: StatusResponse | null) => missingSetup(aiStatusFrom({ hydrated: true, apiKey, accessCode, server }));

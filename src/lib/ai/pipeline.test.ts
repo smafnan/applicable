@@ -3,7 +3,7 @@ import { checkIntegrity, finalizeKeywords, matchProfileKeywords } from "@/lib/at
 import { emptyProfile, newId, profileToResume } from "@/lib/resume";
 import { generationOptionsSchema, jobAnalysisSchema, type JobAnalysis, type MasterProfile } from "@/lib/types";
 import type { Llm, LlmRequest } from "./llm";
-import { analyzeJob, careerYears, cleanLine, matchKeywords, parseProfile, resumeForReview, rewriteText, tailorResume, writeCoverLetter } from "./pipeline";
+import { analyzeJob, careerYears, cleanLine, matchKeywords, ownWords, parseProfile, repeatsBullets, resumeForReview, rewriteText, tailorResume, tenureNote, writeCoverLetter } from "./pipeline";
 import type { TailorOut } from "./schemas";
 
 const JD = `Senior Data Analyst at Northwind. You will build dashboards in Tableau and write SQL every day.
@@ -261,6 +261,12 @@ describe("helpers", () => {
     expect(careerYears({ experience: [exp("Mar 2019", "Present")] }, NOW)).toBe(7);
     expect(careerYears({ experience: [exp("2015", "2018"), exp("2017", "2020")] }, NOW)).toBe(6);
     expect(careerYears({ experience: [exp("", "")] }, NOW)).toBe(0);
+    // Dates as German, French and Spanish CVs write them.
+    expect(careerYears({ experience: [exp("2012", "2018"), exp("2018", "heute")] }, NOW)).toBe(15);
+    expect(careerYears({ experience: [exp("09/2016", "aktuell")] }, NOW)).toBe(10);
+    expect(careerYears({ experience: [exp("März 2019", "Dez 2023")] }, NOW)).toBe(4);
+    expect(careerYears({ experience: [exp("févr. 2020", "aujourd'hui")] }, NOW)).toBe(6);
+    expect(careerYears({ experience: [exp("ene 2021", "actualidad")] }, NOW)).toBe(6);
     expect(cleanLine("  - **Led** the\n team ")).toBe("Led the team");
   });
 });
@@ -511,5 +517,148 @@ describe("flag locations", () => {
       "Awards › item › bullet 1",
       "Skills",
     ]));
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Guards that matter most with a small local model                    */
+/* ------------------------------------------------------------------ */
+
+describe("intro line that repeats the bullets", () => {
+  const bullets = ["Managed the reporting suite for 1,200 business customers, from discovery to release.", "Ran 60 customer interviews that reshaped the dashboard and reduced support tickets by 25%."];
+
+  it("recognises one bullet repeated, and several strung together", () => {
+    expect(repeatsBullets(bullets[1], bullets)).toBe(true);
+    expect(repeatsBullets("Ran 60 customer interviews that reshaped the dashboard", bullets)).toBe(true);
+    expect(repeatsBullets("Managed the reporting suite for 1,200 business customers, from discovery to release, and ran 60 customer interviews that reshaped the dashboard and reduced support tickets by 25%.", bullets)).toBe(true);
+    // One whole bullet and the start of the next, as a small model wrote it.
+    expect(repeatsBullets("Managed the reporting suite for 1,200 business customers, from discovery to release, and ran 60 customer interviews.", bullets)).toBe(true);
+  });
+
+  it("keeps an intro line that says something of its own", () => {
+    expect(repeatsBullets("Product lead for the reporting suite of a 300-person software company.", bullets)).toBe(false);
+    expect(repeatsBullets("Managed the reporting suite for 1,200 business customers, from discovery to release, across two acquisitions.", bullets)).toBe(false);
+    expect(repeatsBullets("", bullets)).toBe(false);
+    expect(repeatsBullets("Owned the roadmap.", [])).toBe(false);
+  });
+
+  it("is left out of the tailored CV", async () => {
+    const p = profile();
+    const a = analysis();
+    const draft: TailorOut = { ...goodDraft, experience: [{ ...goodDraft.experience[0], description: goodDraft.experience[0].bullets[0] }] };
+    const { llm } = fakeLlm({ "tailor-draft": draft, "tailor-audit": { issues: [] } });
+    const res = await tailorResume({ llm, now: NOW }, { profile: p, analysis: a, matches: matchProfileKeywords(p, a.keywords), options });
+    expect(res.resume.experience[0].description).toBe("");
+    expect(res.resume.experience[0].bullets).toHaveLength(3);
+  });
+});
+
+describe("fact-check findings about the candidate's own words", () => {
+  const a = analysis();
+  const own = "Built 14 Tableau dashboards used by 200 sales staff, cutting reporting time by 30%.";
+  const finding = (location: string, text: string, type = "unverified_metric") => ({ location, text, type, severity: "medium" as const, reason: "The record does not specify this.", fix: "Remove it." });
+
+  it("drops a finding that quotes a line copied from the same role of the record", async () => {
+    const p = profile();
+    const { llm, calls } = fakeLlm({
+      "tailor-draft": goodDraft,
+      "tailor-audit": { issues: [finding("Work Experience › Acme Corp › bullet 1", own), finding("Work Experience › Acme Corp › bullet 1", "cutting reporting time by 30%")] },
+    });
+    const res = await tailorResume({ llm, now: NOW }, { profile: p, analysis: a, matches: matchProfileKeywords(p, a.keywords), options });
+    expect(res.integrity.filter((f) => f.source === "ai")).toEqual([]);
+    // Nothing is wrong with the draft, so it is not sent back for a second version.
+    expect(calls.map((c) => c.step)).toEqual(["tailor-draft", "tailor-audit"]);
+    expect(res.notes.join(" ")).not.toContain("could not be fully verified");
+  });
+
+  it("keeps a finding about a line moved under another employer", async () => {
+    const p = profile();
+    const moved = "Managed a team of 12 analysts across three regional offices.";
+    p.experience.push({ id: "exp_2", title: "Analyst", company: "Globex", location: "", startDate: "Jan 2016", endDate: "Feb 2019", description: "", bullets: [moved] });
+    const draft: TailorOut = {
+      ...goodDraft,
+      experience: [
+        { id: "exp_1", description: "", bullets: [moved, ...goodDraft.experience[0].bullets] },
+        { id: "exp_2", description: "", bullets: ["Reported weekly sales figures to regional managers."] },
+      ],
+    };
+    const { llm } = fakeLlm({ "tailor-draft": draft, "tailor-revise": draft, "tailor-audit": { issues: [finding("Work Experience › Acme Corp › bullet 1", moved, "unsupported_claim")] } });
+    const res = await tailorResume({ llm, now: NOW }, { profile: p, analysis: a, matches: matchProfileKeywords(p, a.keywords), options });
+    expect(res.integrity.some((f) => f.source === "ai" && f.text === moved)).toBe(true);
+  });
+
+  it("keeps a finding about a line the draft has added to, whichever part it quotes", async () => {
+    const p = profile();
+    const padded = "Built 14 Tableau dashboards used by 200 sales staff, cutting reporting time by 30%, and led a team of nine analysts.";
+    const draft: TailorOut = { ...goodDraft, experience: [{ id: "exp_1", description: "", bullets: [padded, ...goodDraft.experience[0].bullets.slice(1)] }] };
+    const quoted = "Built 14 Tableau dashboards used by 200 sales staff";
+    const { llm } = fakeLlm({ "tailor-draft": draft, "tailor-revise": draft, "tailor-audit": { issues: [finding("Work Experience › Acme Corp › bullet 1", quoted, "unsupported_claim")] } });
+    const res = await tailorResume({ llm, now: NOW }, { profile: p, analysis: a, matches: matchProfileKeywords(p, a.keywords), options });
+    expect(res.integrity.some((f) => f.source === "ai" && f.text === quoted)).toBe(true);
+    expect(ownWords(p, res.resume)(quoted)).toBe(false);
+  });
+
+  it("applies to whole lines only: not to reworded lines, and not to a stray number or word", () => {
+    const p = profile();
+    const resume = profileToResume(p);
+    const isOwn = ownWords(p, resume);
+    expect(isOwn(own)).toBe(true);
+    expect(isOwn("cutting reporting time by 30%")).toBe(true);
+    expect(isOwn("Built 14 Tableau dashboards used by 250 sales staff")).toBe(false);
+    expect(isOwn("200 sales staff")).toBe(false);
+    // A summary counts when it is, as a whole, a line of the record.
+    const line = "Forecasted quarterly demand in Python for a $4M product line.";
+    expect(ownWords(p, { ...resume, summary: line })("Forecasted quarterly demand in Python")).toBe(true);
+    expect(ownWords(p, { ...resume, summary: `${line} Trusted by 40 executives.` })("Forecasted quarterly demand in Python")).toBe(false);
+  });
+});
+
+describe("years of experience the candidate did not state", () => {
+  it("tells the candidate when the CV says more years than their profile does", async () => {
+    const p = profile();
+    p.summary = "Data analyst with 5 years of experience turning product data into decisions.";
+    const a = analysis();
+    const { llm } = fakeLlm({ "tailor-draft": goodDraft, "tailor-audit": { issues: [] } });
+    const res = await tailorResume({ llm, now: NOW }, { profile: p, analysis: a, matches: matchProfileKeywords(p, a.keywords), options });
+    expect(res.notes.join(" ")).toContain("Your profile says 5 years of experience; your role dates add up to 7, and the CV says 7.");
+  });
+
+  it("says nothing when the profile states no figure, or the CV does not go above it", () => {
+    const p = profile();
+    const resume = profileToResume(p);
+    expect(tenureNote(p, { ...resume, summary: "Data Analyst with 7 years of experience." }, NOW)).toBeNull();
+    p.summary = "Data analyst with 8 years of experience.";
+    expect(tenureNote(p, { ...resume, summary: "Data Analyst with 7 years of experience." }, NOW)).toBeNull();
+    expect(tenureNote(p, { ...resume, summary: "Datenanalyst mit 9 Jahren Erfahrung." }, NOW)).toContain("the CV says 9");
+  });
+});
+
+describe("stray labels in a cover letter", () => {
+  it("drops a paragraph that is only a label or a sign-off", async () => {
+    const a = analysis();
+    const p = profile();
+    const body = (n: number) => Array(n).fill("I built Tableau dashboards with SQL and Python for the sales team at Acme Corp").join(". ") + ".";
+    const draft = {
+      recipientName: "",
+      recipientTitle: "",
+      subject: "Application for Senior Data Analyst",
+      greeting: "Dear Hiring Manager,",
+      paragraphs: [`As a Senior Data Analyst candidate for Northwind, ${body(6)}`, body(7), body(6), "closing", "Best regards,"],
+      closing: "Sincerely,",
+    };
+    const { llm } = fakeLlm({ "cover-draft": draft, "cover-audit": { issues: [] }, "cover-revise": draft });
+    const res = await writeCoverLetter({ llm, now: NOW }, { profile: p, analysis: a, matches: matchProfileKeywords(p, a.keywords), resume: profileToResume(p), options });
+    expect(res.coverLetter.paragraphs).toHaveLength(3);
+    expect(res.coverLetter.paragraphs.join(" ")).not.toMatch(/closing|Best regards/);
+  });
+
+  it("keeps short paragraphs in a language written without spaces", async () => {
+    const a = analysis();
+    const p = profile();
+    const paragraphs = ["私はデータアナリストとして七年間の経験があります。", "貴社の成長に貢献したいと考えております。"];
+    const draft = { recipientName: "", recipientTitle: "", subject: "応募", greeting: "採用ご担当者様", paragraphs: [...paragraphs, "敬具"], closing: "敬具" };
+    const { llm } = fakeLlm({ "cover-draft": draft, "cover-audit": { issues: [] }, "cover-revise": draft });
+    const res = await writeCoverLetter({ llm, now: NOW }, { profile: p, analysis: a, matches: matchProfileKeywords(p, a.keywords), resume: profileToResume(p), options });
+    expect(res.coverLetter.paragraphs).toEqual(paragraphs);
   });
 });

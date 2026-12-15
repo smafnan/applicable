@@ -43,7 +43,7 @@ export function Chip({
 }: ChipProps) {
   const palette = variant === "outline" ? TONE_OUTLINE : TONE_SOFT;
   const frame = cn(
-    "inline-flex max-w-full items-center gap-1.5 rounded-full border font-medium",
+    "inline-flex max-w-full items-center gap-1.5 rounded-[3px] border font-medium",
     size === "sm" ? "min-h-6 px-2.5 text-xs" : "min-h-7 px-3 text-[0.8125rem]",
     "[&_svg]:size-3.5 [&_svg]:shrink-0",
     palette[tone],
@@ -69,7 +69,7 @@ export function Chip({
       onClick={onRemove}
       disabled={disabled}
       aria-label={removeLabel}
-      className="relative -my-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full opacity-70 transition-[background-color,opacity] hover:bg-current/15 hover:opacity-100 pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 pointer-coarse:after:content-['']"
+      className="relative -my-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-[2px] opacity-70 transition-[background-color,opacity] hover:bg-current/15 hover:opacity-100 pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 pointer-coarse:after:content-['']"
     >
       <X aria-hidden="true" className="size-3!" strokeWidth={2.75} />
     </button>
@@ -83,7 +83,7 @@ export function Chip({
           onClick={onClick}
           disabled={disabled}
           aria-pressed={selected}
-          className="inline-flex min-w-0 items-center gap-1.5 rounded-full outline-offset-4 pointer-coarse:after:absolute pointer-coarse:after:-inset-y-2 pointer-coarse:after:right-6 pointer-coarse:after:left-0 pointer-coarse:after:content-['']"
+          className="inline-flex min-w-0 items-center gap-1.5 rounded-[3px] outline-offset-4 pointer-coarse:after:absolute pointer-coarse:after:-inset-y-2 pointer-coarse:after:right-6 pointer-coarse:after:left-0 pointer-coarse:after:content-['']"
         >
           {label}
         </button>

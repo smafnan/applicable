@@ -18,7 +18,7 @@ describe("restore confirmation", () => {
     expect(description).toBe(
       "This replaces your profile and 3 applications in this browser with the backup from 2 Nov 2026: the profile of Maya Okonkwo and 1 application. " +
         "The model and drafting defaults in Settings are replaced with the backup’s. " +
-        "Anything added or changed since the backup was made will be lost. Your API key and access code are kept.",
+        "Anything added or changed since the backup was made will be lost. Your API key, access code and choice of AI engine are kept.",
     );
     expect(problems).toEqual([]);
   });
@@ -30,7 +30,7 @@ describe("restore confirmation", () => {
     expect(describeRestore(parsed, current).description).toBe(
       "This replaces 2 applications in this browser with the backup from 2 Nov 2026: the profile of Maya Okonkwo and 0 applications. " +
         "The model and drafting defaults in Settings stay as they are. " +
-        "Anything added or changed since the backup was made will be lost. Your API key and access code are kept.",
+        "Anything added or changed since the backup was made will be lost. Your API key, access code and choice of AI engine are kept.",
     );
   });
 
@@ -44,7 +44,7 @@ describe("restore confirmation", () => {
     const { description, problems } = describeRestore(parsed, defaultData());
     expect(description).toBe(
       "This restores the backup: no profile and 1 application. " +
-        "The model and drafting defaults in Settings stay as they are. Your API key and access code are kept.",
+        "The model and drafting defaults in Settings stay as they are. Your API key, access code and choice of AI engine are kept.",
     );
     expect(problems).toEqual([
       "The profile in the file couldn’t be read, so there will be no profile.",
@@ -103,16 +103,19 @@ describe("restore confirmation", () => {
 
   it("is true to what a restore does with the settings", () => {
     // The text names every setting except the credentials. A new setting needs a word there too.
-    expect(Object.keys(settingsSchema.shape).sort()).toEqual(["accessCode", "apiKey", "defaultDesignId", "defaultOptions", "model", "pageSize"]);
+    expect(Object.keys(settingsSchema.shape).sort()).toEqual(["accessCode", "apiKey", "defaultDesignId", "defaultOptions", "engine", "localModel", "model", "pageSize"]);
     const store = useAppStore.getState();
-    store.updateSettings({ apiKey: "sk-ant-mine", accessCode: "code-mine", model: "claude-haiku-5-5", pageSize: "A4", defaultDesignId: "mine" });
+    store.updateSettings({ apiKey: "sk-ant-mine", accessCode: "code-mine", model: "claude-haiku-5-5", pageSize: "A4", defaultDesignId: "mine", engine: "claude-plan", localModel: "qwen3.5:9b" });
     const backup = {
       ...defaultData(),
-      settings: { ...defaultData().settings, model: "claude-sonnet-5-5", pageSize: "Letter" as const, defaultDesignId: "theirs", defaultOptions: generationOptionsSchema.parse({ tone: "warm" }) },
+      settings: { ...defaultData().settings, model: "claude-sonnet-5-5", pageSize: "Letter" as const, defaultDesignId: "theirs", defaultOptions: generationOptionsSchema.parse({ tone: "warm" }), engine: "local" as const, localModel: "theirs:1b" },
     };
+    // The engine depends on the computer, so it is neither written to the file nor taken from one.
+    expect(JSON.parse(serializeBackup(backup)).data.settings).toMatchObject({ engine: "auto", localModel: "", apiKey: "", accessCode: "" });
     expect(store.importData(serializeBackup(backup))).toEqual({ ok: true });
+    expect(store.importData(JSON.stringify({ ...JSON.parse(serializeBackup(backup)), data: backup }))).toEqual({ ok: true });
     const { settings } = useAppStore.getState();
-    expect(settings).toMatchObject({ apiKey: "sk-ant-mine", accessCode: "code-mine", model: "claude-sonnet-5-5", pageSize: "Letter", defaultDesignId: "theirs" });
+    expect(settings).toMatchObject({ apiKey: "sk-ant-mine", accessCode: "code-mine", model: "claude-sonnet-5-5", pageSize: "Letter", defaultDesignId: "theirs", engine: "claude-plan", localModel: "qwen3.5:9b" });
     expect(settings.defaultOptions.tone).toBe("warm");
     useAppStore.getState().clearAll();
   });

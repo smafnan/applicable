@@ -3,16 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Building2, Check, Link2, MapPin, Plus, Sparkles, TextCursorInput, WandSparkles } from "lucide-react";
+import { ArrowRight, Building2, Check, Link2, MapPin, Plus, TextCursorInput } from "lucide-react";
 import { DesignGallery } from "@/components/design/DesignGallery";
 import { ResumeDocument } from "@/components/document/ResumeDocument";
 import { PageContainer } from "@/components/shell/AppShell";
-import { Button, Callout, Card, PageHeader, Progress, ScoreRing, Skeleton, Stepper, Textarea, Tooltip, toast, type StepItem } from "@/components/ui";
+import { Button, Callout, Card, PageHeader, RegisterMark, ScoreRing, Skeleton, Stepper, Textarea, Tooltip, toast, type RegisterState, type StepItem } from "@/components/ui";
 import { OptionsForm } from "@/components/workspace/options";
 import { ApiError } from "@/lib/api-types";
 import { api, isAbort } from "@/lib/api-client";
 import { scoreResume } from "@/lib/ats";
 import { DEFAULT_DESIGN_ID, PRESET_DESIGNS, resolveDesign } from "@/lib/design/presets";
+import { waitNote } from "@/lib/engine-labels";
 import { generateDocuments } from "@/lib/generate";
 import { missingSetup, useAiStatus } from "@/lib/hooks/use-ai-status";
 import { isProfileUsable, newId, profileToResume } from "@/lib/resume";
@@ -59,6 +60,7 @@ interface Problem {
 function describe(err: unknown, fallbackTitle: string): Problem {
   if (err instanceof ApiError) {
     if (err.code === "no_api_key" || err.code === "invalid_api_key") return { title: "Claude isn’t connected", message: err.message, action: { href: "/settings", label: "Open settings" } };
+    if (err.code === "engine_unavailable") return { title: "The AI engine isn’t ready", message: err.message, action: { href: "/settings", label: "Open settings" } };
     if (err.code === "access_denied") return { title: "Access code needed", message: err.message, action: { href: "/settings", label: "Open settings" } };
     if (err.code === "fetch_failed") return { title: "That link couldn’t be read", message: `${err.message} Open the posting, copy the full description and paste it here instead.` };
     return { title: fallbackTitle, message: err.message };
@@ -264,20 +266,35 @@ function Wizard() {
       <PageContainer size="md">
         <div className="mx-auto max-w-lg space-y-8 py-8 sm:py-16">
           <div className="space-y-3 text-center">
-            <span className="mx-auto grid size-14 place-items-center rounded-full bg-ai-soft text-ai-ink">
-              <WandSparkles aria-hidden="true" className="size-6 animate-pulse" />
+            <span aria-hidden="true" className="relative isolate mx-auto block size-14">
+              <span className="absolute top-0 left-0 size-10 rounded-[1px] bg-ask" />
+              <span className="absolute top-0 left-0 size-10 animate-seek-register rounded-[1px] bg-you mix-blend-multiply [--from-x:1rem] [--from-y:1rem]" />
             </span>
             <h1 className="text-display text-[1.75rem] text-ink">{phase === "analyzing" ? "Reading the job…" : "Writing your application…"}</h1>
             <p className="min-h-10 text-sm leading-relaxed text-ink-muted" role="status">
               {message}
             </p>
           </div>
-          <Progress value={null} label="Working" tone="ai" size="sm" />
+          <div
+            role="progressbar"
+            aria-label="Working"
+            aria-valuemin={0}
+            aria-valuemax={steps.length}
+            aria-valuenow={Math.min(stage, steps.length)}
+            aria-valuetext={`Step ${Math.min(stage + 1, steps.length)} of ${steps.length}: ${labels[Math.min(stage, labels.length - 1)]}`}
+            className="flex gap-1"
+          >
+            {steps.map((step) => (
+              <span key={step.id} className={cn("relative h-2 flex-1 overflow-hidden rounded-[1px]", step.status === "done" ? "bg-matched" : "bg-ink/10")}>
+                {step.status === "active" ? <span className="absolute inset-y-0 left-0 w-2/5 animate-progress-sweep bg-ask" /> : null}
+              </span>
+            ))}
+          </div>
           <Card padding="lg">
             <Stepper aria-label="Progress" orientation="vertical" steps={steps} busy />
           </Card>
           <p className="text-center text-xs leading-relaxed text-ink-faint">
-            {phase === "generating" ? "This usually takes one to two minutes. Every sentence is checked against your profile so nothing is invented." : "This usually takes under a minute."}
+            {waitNote(phase, ai.engine)}
           </p>
           <div className="text-center">
             <Button variant="ghost" onClick={() => abort.current?.abort()}>
@@ -324,20 +341,21 @@ function Wizard() {
   return (
     <PageContainer size="md">
       <PageHeader
-        eyebrow="New application"
         title="Which job are you applying for?"
         description="Paste the link to the posting, or the full job description. Applicable reads it the way an applicant tracking system does, then tailors your CV and cover letter to it."
       />
       <div className="space-y-5">
         {!ready ? (
           <Callout variant="warning" title="Add your CV first" action={<Button asChild variant="primary" size="sm"><Link href="/profile">Set up my profile</Link></Button>}>
-            Applicable tailors what is true about you — it needs your career history before it can write anything. Your job text below is kept.
+            Applicable tailors what is true about you, so it needs your career history before it can write anything. Your job text below is kept.
           </Callout>
         ) : null}
         {ready && missing ? (
-          <Callout variant="warning" title={missing === "code" ? "Enter your access code" : "Connect Claude to start drafting"} action={<Button asChild variant="primary" size="sm"><Link href="/settings">Open settings</Link></Button>}>
+          <Callout variant="warning" title={missing === "code" ? "Enter your access code" : missing === "engine" ? "Choose an AI engine to start drafting" : "Connect Claude to start drafting"} action={<Button asChild variant="primary" size="sm"><Link href="/settings">Open settings</Link></Button>}>
             {missing === "code"
               ? "This deployment is protected by an access code."
+              : missing === "engine"
+                ? "In Settings, pick your Claude plan, a model on this computer, or an API key. The one you picked is not ready yet."
               : missing === "key-and-code"
                 ? "Add your Claude API key and the access code you were given in Settings. Both are stored only in this browser."
                 : "Add your Claude API key in Settings. It is stored only in this browser."}
@@ -349,7 +367,9 @@ function Wizard() {
           </Callout>
         ) : null}
 
-        <Card padding="none" className="overflow-hidden">
+        <div className="rounded-[2px] bg-ask p-4 sm:p-5">
+          <h2 className="mb-3 text-[0.9375rem] font-bold text-ink">The job</h2>
+        <Card padding="none" className="overflow-hidden rounded-[2px] border-0 shadow-raised">
           <Textarea
             autoGrow
             minRows={9}
@@ -360,7 +380,7 @@ function Wizard() {
               saveJobDraft({ input: e.target.value });
             }}
             aria-label="Job link or job description"
-            placeholder={"https://company.com/careers/senior-product-manager\n\n— or paste the whole job description here —"}
+            placeholder={"https://company.com/careers/senior-product-manager\n\nor paste the whole job description here"}
             wrapperClassName="border-0 shadow-none ring-0 focus-within:ring-0 rounded-none"
             className="p-5 text-[0.9375rem] leading-relaxed"
           />
@@ -368,12 +388,12 @@ function Wizard() {
             <p className="flex items-center gap-2 text-[0.8125rem] font-semibold text-ink-muted">
               {isLink ? (
                 <>
-                  <Link2 aria-hidden="true" className="size-4 text-accent" /> Link to {hostnameOf(trimmed)} — we’ll fetch the posting
+                  <Link2 aria-hidden="true" className="size-4 text-ask-ink" /> Link to {hostnameOf(trimmed)}. Applicable will fetch the posting.
                 </>
               ) : trimmed ? (
                 <>
-                  <TextCursorInput aria-hidden="true" className="size-4 text-accent" /> Job description · {words} words
-                  {trimmed.length < 200 ? <span className="text-attention-ink">— paste the full posting for best results</span> : null}
+                  <TextCursorInput aria-hidden="true" className="size-4 text-ask-ink" /> Job description · {words} words
+                  {trimmed.length < 200 ? <span className="text-attention-ink">Paste the full posting for best results.</span> : null}
                 </>
               ) : (
                 "A link or pasted text both work"
@@ -384,6 +404,7 @@ function Wizard() {
             </Button>
           </div>
         </Card>
+        </div>
         <p className="text-xs leading-relaxed text-ink-faint">
           Some job boards (LinkedIn, Indeed) block automated reading. If a link fails, open the posting, select the whole description, copy and paste it here.
         </p>
@@ -396,19 +417,24 @@ function Wizard() {
 
 const WORK_MODE = { onsite: "On-site", hybrid: "Hybrid", remote: "Remote", unspecified: "" } as const;
 
-function KeywordToken({ kw, tone, onClick, pressed, title }: { kw: JobKeyword; tone: "matched" | "ai" | "gap" | "confirmed"; onClick?: () => void; pressed?: boolean; title: string }) {
-  const tones = {
-    matched: "border-matched-line bg-matched-soft text-matched-ink",
-    ai: "border-ai-line bg-ai-soft text-ai-ink",
-    gap: "border-gap-line bg-surface text-gap-ink hover:bg-gap-soft",
-    confirmed: "border-matched-line bg-matched-soft text-matched-ink",
-  } as const;
-  const className = cn("inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-[0.8125rem] font-semibold transition-colors", tones[tone]);
+type TokenState = "matched" | "close" | "ai" | "gap" | "confirmed";
+const TOKEN_MARK: Record<TokenState, RegisterState> = { matched: "exact", close: "close", ai: "ai", gap: "gap", confirmed: "exact" };
+
+/** A keyword from the posting with its register mark. Must-haves are set bold. */
+function KeywordToken({ kw, tone, onClick, pressed, title }: { kw: JobKeyword; tone: TokenState; onClick?: () => void; pressed?: boolean; title: string }) {
+  const must = kw.importance === "must";
+  const className = cn(
+    "inline-flex min-h-8 items-center gap-1.5 rounded-[3px] border bg-surface px-2.5 text-[0.8125rem] text-ink transition-colors duration-150",
+    must ? "border-line-strong font-bold" : "border-line font-medium",
+    onClick && "hover:border-ink hover:bg-surface-soft pointer-coarse:min-h-11",
+    pressed && "border-matched bg-matched-soft",
+  );
   const body = (
     <>
-      {kw.importance === "must" ? <span className="size-1.5 rounded-full bg-current" aria-label="Must-have" /> : null}
+      <RegisterMark state={TOKEN_MARK[tone]} />
       {kw.term}
-      {onClick ? pressed ? <Check aria-hidden="true" className="size-3.5" strokeWidth={3} /> : <Plus aria-hidden="true" className="size-3.5" /> : null}
+      {must ? <span className="sr-only"> (must-have)</span> : null}
+      {onClick ? pressed ? <Check aria-hidden="true" className="size-3.5" /> : <Plus aria-hidden="true" className="size-3.5" /> : null}
     </>
   );
   return (
@@ -455,7 +481,6 @@ function Review(props: {
     <PageContainer size="lg">
       <PageHeader
         back={{ href: "/", label: "Applications" }}
-        eyebrow="Step 2 of 2 · Review the match"
         title={analysis.title || "This job"}
         description={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -493,10 +518,10 @@ function Review(props: {
 
           <Card padding="lg" className="space-y-5">
             <div className="flex items-center gap-5">
-              <ScoreRing value={baseline} size={92} strokeWidth={8} label="Current match score" />
+              <ScoreRing value={baseline} size={92} label="Current match score" />
               <div className="space-y-1">
-                <p className="text-eyebrow text-ink-faint">Your CV today, against this job</p>
-                <p className="text-display text-[1.375rem] leading-snug text-ink">
+                <h2 className="text-display text-[1.375rem] leading-snug text-ink">Your CV today, against this job</h2>
+                <p className="text-data text-[0.8125rem] font-medium text-ink-soft">
                   {have.length + confirmed.size} of {sorted.length} keywords · {mustHave} of {mustTotal} must-haves
                 </p>
                 <p className="text-[0.8125rem] leading-relaxed text-ink-muted">Tailoring rewrites your real experience in this posting’s language and puts the right terms where recruiters and ATS look first.</p>
@@ -508,32 +533,33 @@ function Review(props: {
           <Card padding="lg" className="space-y-4">
             <div>
               <h2 className="text-[1.0625rem] font-bold text-ink">You already match</h2>
-              <p className="text-[0.8125rem] text-ink-muted">Found in your profile — these will be worked into the CV in the posting’s exact wording.</p>
+              <p className="text-[0.8125rem] text-ink-muted">Found in your profile. These will be worked into the CV in the posting’s exact wording.</p>
             </div>
             <div className="flex flex-wrap gap-2">
               {have.length ? (
                 have.map((k) => {
                   const m = status.get(k.id);
                   const viaAi = m?.status === "supported";
-                  return <KeywordToken key={k.id} kw={k} tone={viaAi ? "ai" : "matched"} title={viaAi ? `Supported by your profile: “${m?.evidence ?? ""}”` : (m?.evidence || "In your profile")} />;
+                  return <KeywordToken key={k.id} kw={k} tone={viaAi ? "ai" : m?.status === "variant" ? "close" : "matched"} title={viaAi ? `Supported by your profile: “${m?.evidence ?? ""}”` : (m?.evidence || "In your profile")} />;
                 })
               ) : (
-                <p className="text-sm text-ink-muted">No direct matches yet — check the gaps below.</p>
+                <p className="text-sm text-ink-muted">No direct matches yet. Check the gaps below.</p>
               )}
             </div>
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-[0.6875rem] font-semibold text-ink-faint">
-              <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-matched" /> In your profile</span>
-              <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-ai" /> Backed by a quote from your profile</span>
-              <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-ink-muted" /> Must-have</span>
+              <span className="inline-flex items-center gap-1.5"><RegisterMark state="exact" /> In your profile, same wording</span>
+              <span className="inline-flex items-center gap-1.5"><RegisterMark state="close" /> In your profile, other wording</span>
+              <span className="inline-flex items-center gap-1.5"><RegisterMark state="ai" /> Backed by a quote from your profile</span>
+              <span className="inline-flex items-center gap-1.5"><strong className="font-bold text-ink">Bold</strong> Must-have</span>
             </p>
           </Card>
 
           {gaps.length ? (
             <Card padding="lg" className="space-y-4">
               <div>
-                <h2 className="text-[1.0625rem] font-bold text-ink">Gaps — do you have any of these?</h2>
+                <h2 className="text-[1.0625rem] font-bold text-ink">Gaps: do you have any of these?</h2>
                 <p className="text-[0.8125rem] leading-relaxed text-ink-muted">
-                  The posting asks for these and your profile doesn’t mention them. Tap the ones you genuinely have and they’ll be used. Anything you leave is kept out — Applicable never invents experience.
+                  The posting asks for these and your profile doesn’t mention them. Choose the ones you really have and they’ll be used. Anything you leave is kept out. Applicable never invents experience.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -558,7 +584,7 @@ function Review(props: {
                     .filter((g) => g.items.length)
                     .map((g) => (
                       <div key={g.title} className="space-y-2">
-                        <h3 className="text-eyebrow text-ink-faint">{g.title}</h3>
+                        <h3 className="text-[0.8125rem] font-bold text-ink">{g.title}</h3>
                         <ul className="space-y-1.5 text-[0.8125rem] leading-relaxed text-ink-soft">
                           {g.items.slice(0, 8).map((item, i) => (
                             <li key={i} className="flex gap-2">
@@ -576,7 +602,7 @@ function Review(props: {
 
           <Card padding="lg" className="space-y-4">
             <h2 className="text-[1.0625rem] font-bold text-ink">Pick a design</h2>
-            <p className="-mt-2 text-[0.8125rem] text-ink-muted">You can change it any time — the wording stays the same.</p>
+            <p className="-mt-2 text-[0.8125rem] text-ink-muted">You can change it any time. The wording stays the same.</p>
             <DesignGallery designs={props.designs} selectedId={props.designId} onSelect={(d) => props.onDesign(d.id)} renderDoc={props.renderDoc} thumbWidth={124} />
           </Card>
         </div>
@@ -585,7 +611,7 @@ function Review(props: {
           <Card padding="lg" className="space-y-5">
             <h2 className="text-[1.0625rem] font-bold text-ink">How should it read?</h2>
             <OptionsForm value={props.options} onChange={props.onOptions} />
-            <Button variant="primary" size="lg" fullWidth leadingIcon={<Sparkles aria-hidden="true" />} onClick={props.onGenerate}>
+            <Button variant="primary" size="lg" fullWidth trailingIcon={<ArrowRight aria-hidden="true" />} onClick={props.onGenerate}>
               {props.options.includeCoverLetter ? "Create CV & cover letter" : "Create my CV"}
             </Button>
             <Button variant="ghost" fullWidth onClick={props.onBack}>

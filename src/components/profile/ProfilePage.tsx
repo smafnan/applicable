@@ -47,6 +47,10 @@ function Importer({ onDone, compact = false }: { onDone: (profile: MasterProfile
         <Callout variant="warning" title="Enter your access code to import a CV">
           Reading a CV into structured sections uses the AI, and this app is protected by an access code. Enter the code you were given in Settings — or start from a blank profile and type it in.
         </Callout>
+      ) : missing === "engine" ? (
+        <Callout variant="warning" title="Choose an AI engine to import a CV">
+          Reading a CV into structured sections uses the AI. Pick your Claude plan, a model on this computer or an API key in Settings — or start from a blank profile and type it in.
+        </Callout>
       ) : missing ? (
         <Callout variant="warning" title="Connect Claude to import a CV">
           Reading a CV into structured sections uses the AI. {missing === "key-and-code" ? "Add your API key and the access code you were given in Settings" : "Add your API key in Settings"} — or start from a blank profile and type it in.
@@ -128,9 +132,8 @@ export function ProfilePage() {
     return (
       <PageContainer size="md">
         <PageHeader
-          eyebrow="My profile"
           title="Start with the CV you have"
-          description="Upload it once. Applicable turns it into a structured master profile — the single source of truth that every tailored CV and cover letter is written from."
+          description="Upload it once. Applicable turns it into a structured master profile, the single source every tailored CV and cover letter is written from."
         />
         <Card padding="lg" className="space-y-6">
           <Importer
@@ -157,8 +160,7 @@ export function ProfilePage() {
   return (
     <PageContainer size="md">
       <PageHeader
-        eyebrow="My profile"
-        title={profile.contact.fullName || "Your master profile"}
+        title={<span className="marked-you">{profile.contact.fullName || "Your master profile"}</span>}
         description={`Everything true about your career, in one place. Tailored CVs only ever draw on what is here.${profile.updatedAt ? ` Updated ${formatRelativeTime(profile.updatedAt)}.` : ""}`}
         actions={
           <Button variant="secondary" leadingIcon={<FileUp aria-hidden="true" />} onClick={() => setImportOpen(true)}>

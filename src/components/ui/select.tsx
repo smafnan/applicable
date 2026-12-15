@@ -109,7 +109,7 @@ export function Select<T extends string = string>({
           collisionPadding={12}
           className={cn(
             "z-50 max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) max-w-[min(24rem,calc(100vw-1.5rem))] overflow-hidden",
-            "rounded-2xl border border-line bg-surface shadow-overlay",
+            "rounded-card border border-line bg-surface shadow-overlay",
             "origin-(--radix-select-content-transform-origin) data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out",
           )}
         >
@@ -120,7 +120,7 @@ export function Select<T extends string = string>({
                 value={option.value}
                 disabled={option.disabled}
                 className={cn(
-                  "relative flex cursor-pointer items-start gap-2.5 rounded-[0.625rem] py-2 pr-9 pl-2.5 text-sm text-ink outline-none select-none",
+                  "relative flex cursor-pointer items-start gap-2.5 rounded-control py-2 pr-9 pl-2.5 text-sm text-ink outline-none select-none",
                   "pointer-coarse:py-3",
                   "data-highlighted:bg-accent-50 data-highlighted:text-accent-900",
                   "data-disabled:pointer-events-none data-disabled:opacity-45",

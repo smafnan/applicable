@@ -24,11 +24,16 @@ export const HEADER_API_KEY = "x-anthropic-key";
 export const HEADER_ACCESS_CODE = "x-access-code";
 /** Model id (must be one of AI_MODELS). */
 export const HEADER_MODEL = "x-ai-model";
+/** Engine choice (one of ENGINE_CHOICES); "auto" when absent. */
+export const HEADER_ENGINE = "x-ai-engine";
+/** Ollama model tag for the local engine; it must be installed. */
+export const HEADER_LOCAL_MODEL = "x-ai-local-model";
 
 /* ---------------- errors + stream events ---------------- */
 
 export type ApiErrorCode =
-  | "no_api_key" // neither a server key nor a user key is available
+  | "no_api_key" // no engine is set up: no key, no Claude plan, no local model
+  | "engine_unavailable" // the chosen engine cannot run: not installed, signed out, not running, or not on this server
   | "invalid_api_key"
   | "access_denied" // missing/wrong access code
   | "rate_limited"
@@ -65,12 +70,52 @@ export class ApiError extends Error {
 
 /* ---------------- GET /api/status ---------------- */
 
+export interface LocalModelInfo {
+  /** Ollama tag, e.g. "qwen3:14b". */
+  name: string;
+  sizeBytes: number;
+  /** e.g. "8.3B"; empty when Ollama does not say. */
+  parameters: string;
+  /** The model can read images (design samples). */
+  vision: boolean;
+}
+
+/** How much of the Claude plan's allowance is used, as last reported by Claude Code. */
+export interface PlanUsage {
+  /** Share of the 5-hour window used, 0 to 1. */
+  session: number | null;
+  /** Share of the weekly window used, 0 to 1. */
+  week: number | null;
+  /** When the 5-hour window resets (ms since 1970). */
+  sessionResetsAt: number | null;
+}
+
+/** The engines that run on the computer the app runs on. */
+export interface LocalEnginesStatus {
+  claudePlan: {
+    /** Claude Code is installed on this computer. */
+    installed: boolean;
+    signedIn: boolean;
+    /** e.g. "max" or "pro"; null when unknown. */
+    plan: string | null;
+    usage: PlanUsage | null;
+  };
+  ollama: {
+    running: boolean;
+    models: LocalModelInfo[];
+    /** The model used when Settings names none. */
+    defaultModel: string | null;
+  };
+}
+
 export interface StatusResponse {
   /** The server has its own Claude API key configured. */
   serverKey: boolean;
   /** The server key is protected by an access code. */
   accessCodeRequired: boolean;
   defaultModel: string;
+  /** Present only when the app runs on the user's own computer. */
+  local?: LocalEnginesStatus;
 }
 
 /* ---------------- POST /api/job/fetch (JSON) ---------------- */

@@ -97,6 +97,7 @@ export function statusForError(code: ApiErrorBody["code"]): number {
     case "timeout":
       return 504;
     case "overloaded":
+    case "engine_unavailable":
       return 503;
     default:
       return 500;

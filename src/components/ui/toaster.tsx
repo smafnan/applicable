@@ -33,15 +33,15 @@ export function Toaster() {
         unstyled: true,
         classNames: {
           toast:
-            "pointer-events-auto flex w-full items-start gap-3 rounded-2xl border border-line bg-surface p-3.5 pr-4 font-sans text-sm text-ink shadow-overlay sm:w-[22.5rem]",
+            "pointer-events-auto flex w-full items-start gap-3 rounded-card border border-line bg-surface p-3.5 pr-4 font-sans text-sm text-ink shadow-overlay sm:w-[22.5rem]",
           content: "min-w-0 flex-1 space-y-0.5",
           title: "font-semibold leading-snug",
           description: "text-[0.8125rem] leading-relaxed text-ink-muted",
           icon: "mt-px flex size-5 shrink-0 items-center justify-center",
           actionButton:
-            "shrink-0 self-center rounded-[0.625rem] bg-ink px-3 py-1.5 text-[0.8125rem] font-semibold text-white transition-colors hover:bg-ink-soft pointer-coarse:min-h-11",
+            "shrink-0 self-center rounded-control bg-ink px-3 py-1.5 text-[0.8125rem] font-semibold text-white transition-colors hover:bg-ink-soft pointer-coarse:min-h-11",
           cancelButton:
-            "shrink-0 self-center rounded-[0.625rem] px-2.5 py-1.5 text-[0.8125rem] font-semibold text-ink-muted transition-colors hover:bg-ink/6 hover:text-ink pointer-coarse:min-h-11",
+            "shrink-0 self-center rounded-control px-2.5 py-1.5 text-[0.8125rem] font-semibold text-ink-muted transition-colors hover:bg-ink/6 hover:text-ink pointer-coarse:min-h-11",
           closeButton: "border-line! bg-surface! text-ink-muted!",
         },
       }}

@@ -14,13 +14,13 @@ const BASE =
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent-600 text-white shadow-[0_1px_0_rgb(255_255_255/0.18)_inset,0_1px_2px_rgb(31_44_110/0.35)] hover:bg-accent-700 active:bg-accent-800",
+    "bg-accent-600 text-white shadow-[0_1px_2px_rgb(13_17_20/0.32)] hover:bg-accent-700 active:bg-accent-800",
   secondary:
     "border border-line-strong bg-surface text-ink shadow-hairline hover:border-ink-ghost hover:bg-surface-soft active:bg-surface-sunken",
   ghost: "text-ink-soft hover:bg-ink/6 hover:text-ink active:bg-ink/10",
   danger:
-    "bg-gap-ink text-white shadow-[0_1px_0_rgb(255_255_255/0.16)_inset,0_1px_2px_rgb(120_20_50/0.35)] hover:bg-[#961739] active:bg-[#7f1330]",
-  link: "h-auto! min-h-0! rounded-sm px-0! font-semibold text-accent-ink underline decoration-accent-300 underline-offset-4 hover:decoration-accent-600 active:translate-y-0",
+    "bg-gap-ink text-white shadow-[0_1px_2px_rgb(110_8_58/0.35)] hover:bg-[#8f0849] active:bg-[#7a063e]",
+  link: "h-auto! min-h-0! rounded-sm px-0! font-semibold text-ink underline decoration-ink-ghost underline-offset-4 hover:decoration-ink active:translate-y-0",
 };
 
 const SIZES: Record<ButtonSize, string> = {

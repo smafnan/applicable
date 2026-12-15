@@ -137,6 +137,8 @@ export function stem(token: string): string {
   if (Object.hasOwn(SPELLING, t)) t = SPELLING[t];
   t = t.replace(ISE_RE, "$1iz$2");
   t = pluralStem(t);
+  // "behaviours" is only "behaviour" now: the map lists singulars.
+  if (Object.hasOwn(SPELLING, t)) t = SPELLING[t];
   if (NO_INFLECT.has(t)) return t;
   if (t.length > 5 && t.endsWith("ing")) {
     t = undouble(t.slice(0, -3));

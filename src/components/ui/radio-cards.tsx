@@ -57,7 +57,7 @@ export function RadioCards<T extends string = string>({
           value={option.value}
           disabled={option.disabled}
           className={cn(
-            "group flex w-full items-start gap-3 rounded-2xl border border-line-strong bg-surface p-3.5 text-left shadow-hairline",
+            "group flex w-full items-start gap-3 rounded-card border border-line-strong bg-surface p-3.5 text-left shadow-hairline",
             "transition-[background-color,border-color,box-shadow] duration-150 ease-soft hover:border-ink-ghost",
             "data-[state=checked]:border-accent-600 data-[state=checked]:bg-accent-50/60 data-[state=checked]:ring-1 data-[state=checked]:ring-accent-600",
             "disabled:pointer-events-none disabled:opacity-50",

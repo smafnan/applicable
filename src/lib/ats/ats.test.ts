@@ -218,3 +218,56 @@ describe("resumeToPlainText", () => {
     expect(text).toContain("- Built 14 Tableau dashboards");
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* Follow-ups from the review of the accuracy rules                    */
+/* ------------------------------------------------------------------ */
+
+describe("product names that open a line of the posting", () => {
+  const jd = ["Requirements:", "- React and TypeScript experience (3+ years)", "- Excel and PowerPoint proficiency", "- Snowflake experience preferred", "- Drive results across the team"].join("\n");
+
+  it("keeps them as keywords when the model classed them as products", () => {
+    const terms = finalizeKeywords(
+      [
+        { term: "React", category: "tool", importance: "must" },
+        { term: "Excel", category: "tool" },
+        { term: "Snowflake", category: "hard_skill" },
+        { term: "Kafka", category: "tool" },
+      ],
+      jd,
+    ).map((k) => k.term);
+    // The matcher alone reads a capitalised everyday word at the start of a line as that word.
+    expect(findKeyword(jd, { term: "React", category: "tool" }).count).toBe(0);
+    expect(terms).toEqual(expect.arrayContaining(["React", "Excel", "Snowflake"]));
+    // A term the posting does not contain is still dropped.
+    expect(terms).not.toContain("Kafka");
+  });
+
+  it("applies to products only, and only where a line starts with the name", () => {
+    const terms = (text: string, category: "tool" | "responsibility") => finalizeKeywords([{ term: "React", category }], text).map((k) => k.term);
+    expect(terms("- React and TypeScript experience", "responsibility")).toEqual([]);
+    expect(terms("We react quickly to incidents.", "tool")).toEqual([]);
+    expect(terms("1. React (3+ years)", "tool")).toEqual(["React"]);
+  });
+
+  it("does not change how a CV or a profile is read", () => {
+    expect(findKeyword("React to incidents within 15 minutes.", { term: "React", category: "tool" }).count).toBe(0);
+  });
+});
+
+describe("pairs that are not the same thing", () => {
+  it("does not take AngularJS for Angular, or version control for Git", () => {
+    const text = "Used version control (SVN) daily on an AngularJS app.";
+    expect(findKeyword(text, { term: "Git", category: "tool" }).count).toBe(0);
+    expect(findKeyword(text, { term: "Angular", category: "tool" }).count).toBe(0);
+    expect(findKeyword("Built dashboards in Angular 17.", { term: "Angular", category: "tool" }).count).toBe(1);
+  });
+});
+
+describe("UK and US spelling in the plural", () => {
+  it("matches behaviours with behaviors, and the like", () => {
+    for (const [uk, us] of [["behaviours", "behaviors"], ["colours", "colors"], ["licences", "licenses"], ["catalogues", "catalogs"], ["artefacts", "artifacts"]]) {
+      expect(findKeyword(`Analysed customer ${uk} across four markets.`, { term: us, category: "hard_skill" }).count, uk).toBe(1);
+    }
+  });
+});

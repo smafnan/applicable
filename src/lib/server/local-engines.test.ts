@@ -1,0 +1,204 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { POST as analyzeJob } from "@/app/api/job/analyze/route";
+import type { StatusResponse } from "@/lib/api-types";
+import { resolveLlm, statusFor } from "./ai";
+import * as engines from "./local-engines";
+import { claudeCandidates, defaultLocalModel, localEnginesAllowed, ollamaUrl, probeClaude, probeOllama, type OllamaModel } from "./local-engines";
+
+const request = (url: string, headers: Record<string, string> = {}) => new Request(url, { headers });
+const local = (headers: Record<string, string> = {}) => request("http://localhost:3000/api/status", { host: "localhost:3000", ...headers });
+
+const model = (name: string, sizeBytes: number, extra: Partial<OllamaModel> = {}): OllamaModel => ({ name, sizeBytes, parameters: "", vision: false, thinking: false, contextLength: 32768, ...extra });
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  engines.forgetLocalEngines();
+});
+
+describe("this computer's engines are only for this computer", () => {
+  it("allows a page opened at a loopback address", () => {
+    expect(localEnginesAllowed(local(), {})).toBe(true);
+    expect(localEnginesAllowed(request("http://127.0.0.1:3000/api/status", { host: "127.0.0.1:3000", "x-forwarded-for": "::ffff:127.0.0.1", "x-forwarded-host": "127.0.0.1:3000" }), {})).toBe(true);
+    expect(localEnginesAllowed(request("http://[::1]:3000/api/status", { host: "[::1]:3000", "x-forwarded-for": "::1" }), {})).toBe(true);
+    expect(localEnginesAllowed(request("http://app.localhost:3000/api/status", { host: "app.localhost:3000" }), {})).toBe(true);
+  });
+
+  it("refuses any other address, a proxy in front, and a caller from the network", () => {
+    expect(localEnginesAllowed(request("http://192.168.1.20:3000/api/status", { host: "192.168.1.20:3000" }), {})).toBe(false);
+    expect(localEnginesAllowed(request("https://applicable.example/api/status", { host: "applicable.example" }), {})).toBe(false);
+    // A web page that points its own domain at this computer: the browser sends that domain as Host.
+    expect(localEnginesAllowed(request("http://localhost:3000/api/status", { host: "evil.example:3000" }), {})).toBe(false);
+    expect(localEnginesAllowed(request("http://localhost.evil.example:3000/api/status", { host: "localhost.evil.example:3000" }), {})).toBe(false);
+    expect(localEnginesAllowed(local({ "x-forwarded-host": "applicable.example" }), {})).toBe(false);
+    expect(localEnginesAllowed(local({ "x-forwarded-for": "192.168.1.77" }), {})).toBe(false);
+    expect(localEnginesAllowed(local({ "x-forwarded-for": "127.0.0.1, 203.0.113.9" }), {})).toBe(false);
+  });
+
+  it("is off on a hosting platform and when switched off", () => {
+    expect(localEnginesAllowed(local(), { NETLIFY: "true" })).toBe(false);
+    expect(localEnginesAllowed(local(), { VERCEL: "1" })).toBe(false);
+    expect(localEnginesAllowed(local(), { AWS_LAMBDA_FUNCTION_NAME: "fn" })).toBe(false);
+    expect(localEnginesAllowed(local(), { APP_MAX_DURATION_SECONDS: "60" })).toBe(false);
+    expect(localEnginesAllowed(local(), { APPLICABLE_LOCAL_ENGINES: "0" })).toBe(false);
+    expect(localEnginesAllowed(local(), { APPLICABLE_LOCAL_ENGINES: "1" })).toBe(true);
+  });
+});
+
+describe("finding Claude Code", () => {
+  it("keeps the sign-in state and the plan, and nothing else about the account", async () => {
+    const answer = JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "someone@example.com", orgName: "Private Org", subscriptionType: "max" });
+    const state = await probeClaude(["claude"], async () => ({ stdout: answer, missing: false }));
+    expect(state).toEqual({ installed: true, signedIn: true, plan: "max", bin: "claude" });
+    expect(JSON.stringify(state)).not.toMatch(/example\.com|Private Org/);
+  });
+
+  it("tries the next place when the first is not there, and reports signed out or missing", async () => {
+    const tried: string[] = [];
+    const state = await probeClaude(["claude", "/home/u/.local/bin/claude"], async (bin) => {
+      tried.push(bin);
+      return bin === "claude" ? { stdout: "", missing: true } : { stdout: '{"loggedIn":false}', missing: false };
+    });
+    expect(tried).toEqual(["claude", "/home/u/.local/bin/claude"]);
+    expect(state).toEqual({ installed: true, signedIn: false, plan: null, bin: "/home/u/.local/bin/claude" });
+    expect(await probeClaude(["claude"], async () => ({ stdout: "", missing: true }))).toEqual({ installed: false, signedIn: false, plan: null, bin: null });
+    // Text instead of JSON: installed, but not known to be signed in.
+    expect(await probeClaude(["claude"], async () => ({ stdout: "Logged in as …", missing: false }))).toMatchObject({ installed: true, signedIn: false });
+  });
+
+  it("looks where it is told to, else on the PATH and in the installer's folder", () => {
+    expect(claudeCandidates({ APPLICABLE_CLAUDE_BIN: "D:/tools/claude.exe" })).toEqual(["D:/tools/claude.exe"]);
+    const found = claudeCandidates({}, "win32");
+    expect(found[0]).toBe("claude");
+    expect(found[1]).toMatch(/\.local[\\/]bin[\\/]claude\.exe$/);
+  });
+});
+
+describe("finding local models", () => {
+  const tags = { models: [{ name: "qwen2.5vl:7b", size: 6e9, digest: "a", details: { parameter_size: "8.3B" } }, { name: "nomic-embed-text:latest", size: 3e8, digest: "b" }, { name: "bad name; rm", size: 1 }] };
+  const ollama = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).endsWith("/api/tags")) return Response.json(tags);
+    const asked = (JSON.parse(String(init?.body)) as { model: string }).model;
+    if (asked.startsWith("nomic")) return Response.json({ capabilities: ["embedding"] });
+    return Response.json({ capabilities: ["completion", "vision"], model_info: { "qwen25vl.context_length": 128000 } });
+  }) as typeof fetch;
+
+  it("lists the models that can write, with what each can do", async () => {
+    const state = await probeOllama("http://127.0.0.1:11434", ollama);
+    expect(state.running).toBe(true);
+    expect(state.models).toEqual([{ name: "qwen2.5vl:7b", sizeBytes: 6e9, parameters: "8.3B", vision: true, thinking: false, contextLength: 128000 }]);
+  });
+
+  it("reports Ollama as not running when it does not answer", async () => {
+    const down = (async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    expect(await probeOllama("http://127.0.0.1:11434", down)).toEqual({ running: false, models: [], baseUrl: "http://127.0.0.1:11434" });
+  });
+
+  it("picks the configured model, else the best-known family, else the largest", () => {
+    const models = [model("llama3.2:3b", 2e9), model("qwen3:14b", 9e9), model("qwen3:8b", 5e9), model("mystery:70b", 40e9)];
+    expect(defaultLocalModel(models, {})?.name).toBe("qwen3:14b");
+    expect(defaultLocalModel(models, { APPLICABLE_LOCAL_MODEL: "llama3.2:3b" })?.name).toBe("llama3.2:3b");
+    expect(defaultLocalModel(models, { APPLICABLE_LOCAL_MODEL: "not-installed" })?.name).toBe("qwen3:14b");
+    expect(defaultLocalModel([model("mystery:7b", 4e9), model("mystery:70b", 40e9)], {})?.name).toBe("mystery:70b");
+    expect(defaultLocalModel([], {})).toBeNull();
+  });
+
+  it("takes Ollama's address from the server's settings only", () => {
+    expect(ollamaUrl({})).toBe("http://127.0.0.1:11434");
+    expect(ollamaUrl({ APPLICABLE_OLLAMA_URL: "http://gpu-box:11434/" })).toBe("http://gpu-box:11434");
+    expect(ollamaUrl({ APPLICABLE_OLLAMA_URL: "file:///etc/passwd" })).toBe("http://127.0.0.1:11434");
+  });
+});
+
+describe("choosing the engine for a request", () => {
+  const KEY = "sk-ant-fake-0000000000000000000000000000000000";
+  const post = (headers: Record<string, string>, url = "http://localhost:3000/api/tailor") => new Request(url, { method: "POST", headers: { host: new URL(url).host, ...headers } });
+  const signedIn = () => vi.spyOn(engines, "claudePlanState").mockResolvedValue({ installed: true, signedIn: true, plan: "max", bin: "claude" });
+  const signedOut = () => vi.spyOn(engines, "claudePlanState").mockResolvedValue({ installed: true, signedIn: false, plan: null, bin: "claude" });
+  const withModels = (...models: OllamaModel[]) => vi.spyOn(engines, "ollamaState").mockResolvedValue({ running: true, models, baseUrl: "http://127.0.0.1:11434" });
+  const noOllama = () => vi.spyOn(engines, "ollamaState").mockResolvedValue({ running: false, models: [], baseUrl: "http://127.0.0.1:11434" });
+
+  it("automatic: an API key first, then the Claude plan, then a local model", async () => {
+    signedIn();
+    withModels(model("qwen3:14b", 9e9));
+    expect(await resolveLlm(post({ "x-anthropic-key": KEY }))).toMatchObject({ engine: "api" });
+    expect(await resolveLlm(post({}))).toMatchObject({ engine: "claude-plan", model: "claude-opus-5-5" });
+    vi.stubEnv("ANTHROPIC_API_KEY", KEY);
+    expect(await resolveLlm(post({}))).toMatchObject({ engine: "api" });
+    vi.unstubAllEnvs();
+    signedOut();
+    expect(await resolveLlm(post({}))).toMatchObject({ engine: "local", model: "qwen3:14b" });
+    noOllama();
+    expect(await resolveLlm(post({}))).toMatchObject({ code: "no_api_key", message: expect.stringContaining("No AI engine is ready") });
+  });
+
+  it("a named engine is used even when a key is there, with the chosen model", async () => {
+    signedIn();
+    withModels(model("qwen3:14b", 9e9), model("gemma3:12b", 8e9, { vision: true }));
+    expect(await resolveLlm(post({ "x-ai-engine": "claude-plan", "x-anthropic-key": KEY, "x-ai-model": "claude-sonnet-5-5" }))).toMatchObject({ engine: "claude-plan", model: "claude-sonnet-5-5" });
+    expect(await resolveLlm(post({ "x-ai-engine": "local", "x-ai-local-model": "gemma3:12b" }))).toMatchObject({ engine: "local", model: "gemma3:12b", reads: { image: true, pdf: false } });
+    expect(await resolveLlm(post({ "x-ai-engine": "api" }))).toMatchObject({ code: "no_api_key" });
+  });
+
+  it("only an installed local model is ever asked for", async () => {
+    withModels(model("qwen3:14b", 9e9));
+    expect(await resolveLlm(post({ "x-ai-engine": "local", "x-ai-local-model": "../../etc/passwd" }))).toMatchObject({ code: "engine_unavailable", message: expect.stringContaining("is not installed") });
+    withModels();
+    expect(await resolveLlm(post({ "x-ai-engine": "local" }))).toMatchObject({ code: "engine_unavailable", message: expect.stringContaining("no model installed") });
+    noOllama();
+    expect(await resolveLlm(post({ "x-ai-engine": "local" }))).toMatchObject({ code: "engine_unavailable", message: expect.stringContaining("not running") });
+  });
+
+  it("says what to do when Claude Code is signed out or missing", async () => {
+    signedOut();
+    expect(await resolveLlm(post({ "x-ai-engine": "claude-plan" }))).toMatchObject({ code: "engine_unavailable", message: expect.stringContaining("signed out") });
+    vi.spyOn(engines, "claudePlanState").mockResolvedValue({ installed: false, signedIn: false, plan: null, bin: null });
+    expect(await resolveLlm(post({ "x-ai-engine": "claude-plan" }))).toMatchObject({ code: "engine_unavailable", message: expect.stringContaining("was not found") });
+  });
+
+  it("away from this computer, never looks for either engine", async () => {
+    const claude = signedIn();
+    const ollama = withModels(model("qwen3:14b", 9e9));
+    const hosted = "https://applicable.example/api/tailor";
+    expect(await resolveLlm(post({ "x-ai-engine": "claude-plan" }, hosted))).toMatchObject({ code: "engine_unavailable", message: expect.stringContaining("your own computer") });
+    expect(await resolveLlm(post({ "x-ai-engine": "local" }, hosted))).toMatchObject({ code: "engine_unavailable" });
+    expect(await resolveLlm(post({}, hosted))).toMatchObject({ code: "no_api_key", message: "No Claude API key is set. Add your key in Settings to start generating." });
+    vi.stubEnv("NETLIFY", "true");
+    expect(await resolveLlm(post({ "x-ai-engine": "claude-plan" }))).toMatchObject({ code: "engine_unavailable" });
+    expect(claude).not.toHaveBeenCalled();
+    expect(ollama).not.toHaveBeenCalled();
+  });
+
+  it("the routes answer with the engine's error before reading the body", async () => {
+    noOllama();
+    const res = await analyzeJob(new Request("http://localhost:3000/api/job/analyze", { method: "POST", body: "{}", headers: { host: "localhost:3000", "content-type": "application/json", "x-ai-engine": "local" } }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "engine_unavailable" });
+  });
+});
+
+describe("the status endpoint", () => {
+  const get = (req: Request): Promise<StatusResponse> => statusFor(req);
+
+  it("tells this computer's own page what is installed, without account details", async () => {
+    vi.spyOn(engines, "claudePlanState").mockResolvedValue({ installed: true, signedIn: true, plan: "max", bin: "C:/Users/someone/.local/bin/claude.exe" });
+    vi.spyOn(engines, "ollamaState").mockResolvedValue({ running: true, models: [model("qwen3:14b", 9e9, { vision: false })], baseUrl: "http://127.0.0.1:11434" });
+    const body = await get(local());
+    expect(body.local).toEqual({
+      claudePlan: { installed: true, signedIn: true, plan: "max", usage: null },
+      ollama: { running: true, models: [{ name: "qwen3:14b", sizeBytes: 9e9, parameters: "", vision: false }], defaultModel: "qwen3:14b" },
+    });
+    expect(JSON.stringify(body)).not.toContain("someone");
+  });
+
+  it("says nothing about them to anyone else", async () => {
+    const claude = vi.spyOn(engines, "claudePlanState");
+    expect((await get(request("https://applicable.example/api/status", { host: "applicable.example" }))).local).toBeUndefined();
+    expect((await get(local({ "sec-fetch-site": "cross-site" }))).local).toBeUndefined();
+    vi.stubEnv("APP_ACCESS_CODE", "open-sesame");
+    expect((await get(local())).local).toBeUndefined();
+    expect(claude).not.toHaveBeenCalled();
+  });
+});

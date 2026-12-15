@@ -2,15 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { ArrowRight, Check, Copy, FileText, Link2, MoreHorizontal, Sparkles, TextCursorInput, Trash2 } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { ArrowRight, Check, Copy, FileText, MoreHorizontal, Trash2 } from "lucide-react";
 import { PageContainer } from "@/components/shell/AppShell";
 import { saveJobDraft } from "@/components/wizard/NewApplication";
 import { STATUS_LABEL } from "@/components/workspace/Workspace";
 import {
   Badge,
   Button,
-  Card,
   Chip,
   ConfirmDialog,
   DropdownMenu,
@@ -20,6 +19,7 @@ import {
   DropdownMenuTrigger,
   EmptyState,
   IconButton,
+  Kbd,
   ScoreRing,
   Skeleton,
   Textarea,
@@ -31,21 +31,75 @@ import { resolveDesign } from "@/lib/design/presets";
 import { useAiStatus, type AiStatus } from "@/lib/hooks/use-ai-status";
 import { isProfileUsable } from "@/lib/resume";
 import { useAppStore, useHydrated } from "@/lib/store";
-import { APPLICATION_STATUSES, type Application, type ApplicationStatus } from "@/lib/types";
+import { APPLICATION_STATUSES, type Application, type ApplicationStatus, type MasterProfile } from "@/lib/types";
 import { cn, countWords, formatRelativeTime, hostnameOf, looksLikeUrl } from "@/lib/utils";
 import { useStatusFilter } from "./filter";
 import { connectStep } from "./setup";
 
-const STATUS_TONE: Record<ApplicationStatus, BadgeProps["tone"]> = {
-  draft: "neutral",
-  ready: "accent",
-  applied: "close",
-  interview: "ai",
-  offer: "matched",
-  rejected: "neutral",
+/**
+ * How far along an application is, shown in key black only: the inks are kept
+ * for where a thing comes from (see the colour key in the side rail). The
+ * further along, the heavier the tag.
+ */
+const STATUS_BADGE: Record<ApplicationStatus, Pick<BadgeProps, "tone" | "variant">> = {
+  draft: { tone: "neutral", variant: "outline" },
+  ready: { tone: "neutral", variant: "soft" },
+  applied: { tone: "accent", variant: "soft" },
+  interview: { tone: "neutral", variant: "solid" },
+  offer: { tone: "accent", variant: "solid" },
+  rejected: { tone: "neutral", variant: "outline" },
 };
 
-function Composer() {
+/** The word "fits", printed as the posting's plate and yours, sliding into register. */
+function Fits() {
+  return (
+    <span className="relative isolate inline-block">
+      <span aria-hidden="true" className="text-ask">
+        fits
+      </span>
+      <span aria-hidden="true" className="absolute inset-0 animate-register text-you mix-blend-multiply [--from-x:0.16em] [--from-y:0.11em]">
+        fits
+      </span>
+      <span className="sr-only">fits</span>
+    </span>
+  );
+}
+
+function YourPlate({ hydrated, profile }: { hydrated: boolean; profile: MasterProfile | null }) {
+  if (!hydrated) return <Skeleton className="h-16 w-40 bg-ink/10" />;
+  if (!isProfileUsable(profile)) {
+    return (
+      <>
+        <p className="text-[1.0625rem] leading-snug font-bold text-ink">Your CV goes here.</p>
+        <p className="mt-1 text-[0.8125rem] leading-relaxed text-ink-soft">Add it once. Every application is written from it, and nothing is ever invented.</p>
+        <Link href="/profile" className="mt-2.5 inline-flex min-h-8 items-center gap-1.5 text-[0.8125rem] font-bold text-ink underline decoration-ink/40 underline-offset-4 hover:decoration-ink pointer-coarse:min-h-11">
+          Add my CV <ArrowRight aria-hidden="true" className="size-4" />
+        </Link>
+      </>
+    );
+  }
+  const skills = profile.skills.reduce((sum, group) => sum + group.skills.length, 0);
+  const facts = [
+    profile.experience.length ? `${profile.experience.length} ${profile.experience.length === 1 ? "role" : "roles"}` : "",
+    skills ? `${skills} skills` : "",
+  ].filter(Boolean);
+  return (
+    <>
+      <p className="truncate text-[1.0625rem] leading-snug font-bold text-ink">{profile.contact.fullName}</p>
+      {profile.contact.headline ? <p className="truncate text-[0.8125rem] font-medium text-ink-soft">{profile.contact.headline}</p> : null}
+      {facts.length ? <p className="text-data mt-1 text-xs text-ink-soft">{facts.join(" · ")}</p> : null}
+      <Link href="/profile" className="mt-2 inline-flex min-h-8 items-center gap-1.5 text-[0.8125rem] font-bold text-ink underline decoration-ink/40 underline-offset-4 hover:decoration-ink pointer-coarse:min-h-11">
+        Open my profile <ArrowRight aria-hidden="true" className="size-4" />
+      </Link>
+    </>
+  );
+}
+
+/**
+ * The job (blue) and you (yellow), printed over each other. The action sits
+ * where they overlap, because that overlap is what the app makes.
+ */
+function Press({ hydrated, profile }: { hydrated: boolean; profile: MasterProfile | null }) {
   const router = useRouter();
   const [input, setInput] = useState("");
   const trimmed = input.trim();
@@ -55,108 +109,115 @@ function Composer() {
     router.push("/new");
   };
   return (
-    <div className="overflow-hidden rounded-panel border border-line-strong bg-surface shadow-raised">
-      <Textarea
-        autoGrow
-        minRows={4}
-        maxRows={14}
-        value={input}
-        onChange={(e) => setInput(e.target.value)}
-        onKeyDown={(e) => {
-          if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && trimmed) go();
-        }}
-        aria-label="Job link or job description"
-        placeholder="Paste a job link, or the full job description…"
-        wrapperClassName="border-0 shadow-none ring-0 focus-within:ring-0 rounded-none"
-        className="p-5 text-base leading-relaxed sm:p-6 sm:text-[1.0625rem]"
-      />
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface-soft px-5 py-3.5 sm:px-6">
-        <p className="flex items-center gap-2 text-[0.8125rem] font-semibold text-ink-muted">
-          {isLink ? (
-            <>
-              <Link2 aria-hidden="true" className="size-4 text-accent" /> Link to {hostnameOf(trimmed)}
-            </>
-          ) : trimmed ? (
-            <>
-              <TextCursorInput aria-hidden="true" className="size-4 text-accent" /> {countWords(trimmed)} words
-            </>
-          ) : (
-            "Works with a link or pasted text"
-          )}
-        </p>
-        <Button variant="primary" size="lg" disabled={!trimmed} leadingIcon={<Sparkles aria-hidden="true" />} onClick={go}>
+    <div className="relative isolate grid grid-cols-1 lg:grid-cols-[36fr_30fr_34fr] lg:grid-rows-[auto_5.5rem_auto]">
+      <span aria-hidden="true" className="col-span-full row-start-1 row-end-3 rounded-[2px] bg-ask lg:col-start-1 lg:col-end-3" />
+      <span aria-hidden="true" className="col-span-full row-start-2 row-end-4 rounded-[2px] bg-you mix-blend-multiply lg:col-start-2 lg:col-end-4" />
+
+      <div className="relative col-span-full row-start-1 p-4 sm:p-5 lg:col-start-1 lg:col-end-3">
+        <div className="mb-3 flex items-baseline justify-between gap-3">
+          <h2 className="text-[0.9375rem] font-bold text-ink">The job</h2>
+          <p className="text-xs font-semibold text-ink">
+            {isLink ? `Link to ${hostnameOf(trimmed)}` : trimmed ? `${countWords(trimmed)} words` : "A link or the pasted text"}
+          </p>
+        </div>
+        <div className="overflow-hidden rounded-[2px] bg-surface shadow-raised">
+          <Textarea
+            autoGrow
+            minRows={5}
+            maxRows={14}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && trimmed) go();
+            }}
+            aria-label="Job link or job description"
+            placeholder="Paste a job link, or the full job description…"
+            wrapperClassName="border-0 shadow-none ring-0 focus-within:ring-0 rounded-none"
+            className="p-5 text-base leading-relaxed sm:p-6 sm:text-[1.0625rem]"
+          />
+        </div>
+      </div>
+
+      <p className="relative col-start-1 row-start-2 hidden items-center gap-1.5 px-5 text-xs font-semibold text-ink lg:flex">
+        <Kbd>Ctrl</Kbd>
+        <Kbd>Enter</Kbd>
+        starts it
+      </p>
+
+      <div className="relative col-span-full row-start-2 flex items-center justify-center px-4 py-4 lg:col-start-2 lg:col-end-3 lg:py-0">
+        <Button variant="primary" size="lg" fullWidth disabled={!trimmed} trailingIcon={<ArrowRight aria-hidden="true" />} onClick={go} className="disabled:opacity-100 disabled:bg-ink/55">
           Tailor my CV
         </Button>
       </div>
+
+      <div className="relative col-span-full row-start-3 px-4 pt-1 pb-5 sm:px-5 lg:col-start-3 lg:row-start-2 lg:row-end-4 lg:pt-4 lg:pl-6">
+        <h2 className="mb-2 text-[0.9375rem] font-bold text-ink">You</h2>
+        <YourPlate hydrated={hydrated} profile={profile} />
+      </div>
+      <span aria-hidden="true" className="row-start-3 hidden min-h-6 lg:col-start-2 lg:block" />
     </div>
   );
 }
 
-function SetupSteps({ profileReady, ai }: { profileReady: boolean; ai: AiStatus }) {
+function SetupList({ profileReady, ai }: { profileReady: boolean; ai: AiStatus }) {
   const connect = connectStep(ai);
   const steps = [
-    { done: profileReady, title: "Add your CV once", text: "Upload a PDF or Word file. It becomes your master profile — the single source of truth every application is written from.", href: "/profile", cta: "Add my CV" },
-    { done: connect.done, title: "Connect Claude", text: connect.text, href: "/settings", cta: connect.cta ?? "Open settings" },
-    { done: false, title: "Paste a job", text: "Get a tailored CV and cover letter, an ATS match score, and an accuracy check on every claim.", href: "/new", cta: "Start" },
+    { done: profileReady, title: "Add your CV once", text: "Upload a PDF or Word file. It becomes your master profile, the single source every application is written from.", href: "/profile", cta: "Add my CV" },
+    { done: connect.done, title: "Choose what drafts for you", text: connect.text, href: "/settings", cta: connect.cta ?? "Open settings" },
   ];
   const current = steps.findIndex((s) => !s.done);
   return (
-    <ol className="grid gap-3 sm:grid-cols-3">
-      {steps.map((step, i) => (
-        <li key={step.title} className={cn("flex flex-col gap-3 rounded-card border p-4", i === current ? "border-accent-line bg-accent-soft/60" : "border-line bg-surface")}>
-          <div className="flex items-center gap-2.5">
-            <span className={cn("grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold", step.done ? "bg-matched text-white" : i === current ? "bg-accent text-white" : "bg-neutral-soft text-neutral-ink")}>
+    <section aria-labelledby="setup-heading">
+      <h2 id="setup-heading" className="mb-3 text-[0.9375rem] font-bold text-ink">
+        Before your first application
+      </h2>
+      <ol className="divide-y divide-line rounded-card border border-line bg-surface shadow-card">
+        {steps.map((step, i) => (
+          <li key={step.title} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5">
+            <span
+              className={cn(
+                "grid size-6 shrink-0 place-items-center rounded-[2px] text-xs font-bold",
+                step.done ? "bg-matched text-white" : i === current ? "bg-ink text-white" : "bg-neutral-soft text-neutral-ink",
+              )}
+            >
               {step.done ? <Check aria-hidden="true" className="size-4" strokeWidth={3} /> : i + 1}
+              {step.done ? <span className="sr-only">Done</span> : null}
             </span>
-            <h3 className="text-[0.9375rem] font-bold text-ink">{step.title}</h3>
-          </div>
-          <p className="flex-1 text-[0.8125rem] leading-relaxed text-ink-muted">{step.text}</p>
-          {i === current && i < 2 ? (
-            <Button asChild variant="primary" size="sm" className="self-start">
-              <Link href={step.href}>{step.cta}</Link>
-            </Button>
-          ) : null}
-        </li>
-      ))}
-    </ol>
+            <div className="min-w-0 flex-1 basis-64">
+              <h3 className="text-[0.9375rem] font-bold text-ink">{step.title}</h3>
+              <p className="text-[0.8125rem] leading-relaxed text-ink-muted">{step.text}</p>
+            </div>
+            {step.done ? null : (
+              <Button asChild variant={i === current ? "primary" : "secondary"} size="sm">
+                <Link href={step.href}>{step.cta}</Link>
+              </Button>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
-function ApplicationCard({ app, onDelete }: { app: Application; onDelete: (app: Application) => void }) {
+function ApplicationRow({ app, onDelete }: { app: Application; onDelete: (app: Application) => void }) {
   const router = useRouter();
   const customDesigns = useAppStore((s) => s.customDesigns);
   const score = useMemo(() => scoreResume(app.resume, app.analysis, { matches: app.matches, design: resolveDesign(app.designId, customDesigns) }).score, [app.resume, app.analysis, app.matches, app.designId, customDesigns]);
   const delta = app.baselineScore === null ? null : score - app.baselineScore;
   return (
-    <Card padding="none" interactive className="group relative flex items-center gap-4 p-4 sm:p-5">
-      <ScoreRing value={score} size={64} strokeWidth={6} label="ATS match score" animate={false} className="shrink-0" />
-      <div className="min-w-0 flex-1 space-y-1.5">
-        <h3 className="truncate text-[1.0625rem] leading-tight font-bold text-ink">
-          <Link href={`/applications/${app.id}`} className="outline-none after:absolute after:inset-0 after:rounded-card focus-visible:after:ring-2 focus-visible:after:ring-accent">
+    <li className="group relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-4 py-3.5 transition-colors duration-150 hover:bg-surface-soft has-[a:focus-visible]:bg-surface-soft sm:px-5 md:grid-cols-[auto_minmax(0,1fr)_auto_auto]">
+      <ScoreRing value={score} size={48} label="ATS match score" animate={false} className="row-span-2 md:row-span-1" />
+      <div className="min-w-0">
+        <h3 className="truncate text-base leading-tight font-bold text-ink">
+          <Link href={`/applications/${app.id}`} className="outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ink focus-visible:after:ring-inset">
             {app.analysis.title || "Untitled role"}
           </Link>
         </h3>
-        <p className="truncate text-[0.8125rem] font-medium text-ink-muted">{[app.analysis.company, app.analysis.location].filter(Boolean).join(" · ") || "Company not stated"}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={STATUS_TONE[app.status]} size="sm" dot>
-            {STATUS_LABEL[app.status]}
-          </Badge>
-          {delta !== null && delta > 0 ? (
-            <Badge tone="matched" size="sm">
-              +{delta} vs. your base CV
-            </Badge>
-          ) : null}
-          {!app.coverLetter ? (
-            <Badge tone="neutral" variant="outline" size="sm">
-              No cover letter
-            </Badge>
-          ) : null}
-          <span className="text-xs text-ink-faint">Edited {formatRelativeTime(app.updatedAt)}</span>
-        </div>
+        <p className="mt-0.5 truncate text-[0.8125rem] font-medium text-ink-muted">{[app.analysis.company, app.analysis.location].filter(Boolean).join(" · ") || "Company not stated"}</p>
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <IconButton aria-label={`Actions for ${app.analysis.title || "application"}`} variant="ghost" size="sm" className="relative z-10 shrink-0">
+          <IconButton aria-label={`Actions for ${app.analysis.title || "application"}`} variant="ghost" size="sm" className="relative z-10 shrink-0 md:col-start-4 md:row-start-1">
             <MoreHorizontal aria-hidden="true" />
           </IconButton>
         </DropdownMenuTrigger>
@@ -181,7 +242,31 @@ function ApplicationCard({ app, onDelete }: { app: Application; onDelete: (app: 
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-    </Card>
+      <div className="col-span-2 col-start-2 flex flex-wrap items-center gap-2 md:col-span-1 md:col-start-3 md:row-start-1 md:justify-end">
+        {delta !== null && delta > 0 ? (
+          <Badge tone="matched" size="sm">
+            +{delta} vs. your base CV
+          </Badge>
+        ) : null}
+        {!app.coverLetter ? (
+          <Badge tone="neutral" variant="outline" size="sm">
+            No cover letter
+          </Badge>
+        ) : null}
+        <Badge {...STATUS_BADGE[app.status]} size="sm">
+          {STATUS_LABEL[app.status]}
+        </Badge>
+        <span className="text-xs text-ink-faint md:w-32 md:text-right">Edited {formatRelativeTime(app.updatedAt)}</span>
+      </div>
+    </li>
+  );
+}
+
+function FilterChip({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <Chip size="sm" tone="neutral" variant="outline" selected={selected} onClick={onClick} className={selected ? "border-ink bg-ink text-white ring-0" : undefined}>
+      {children}
+    </Chip>
   );
 }
 
@@ -193,7 +278,6 @@ export function Dashboard() {
   const [toDelete, setToDelete] = useState<Application | null>(null);
 
   const profileReady = isProfileUsable(profile);
-  const firstName = profile?.contact.fullName.trim().split(/\s+/)[0] ?? "";
   const counts = useMemo(() => {
     const map = new Map<ApplicationStatus, number>();
     for (const a of applications) map.set(a.status, (map.get(a.status) ?? 0) + 1);
@@ -204,56 +288,61 @@ export function Dashboard() {
     () => [...applications].filter((a) => filter === "all" || a.status === filter).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [applications, filter],
   );
-  const needsSetup = hydrated && (!profileReady || ai.ready === false || applications.length === 0);
+  const needsSetup = hydrated && (!profileReady || ai.ready === false);
 
   return (
     <PageContainer size="lg">
-      <section className="mb-10 space-y-6 sm:mb-12">
-        <div className="max-w-2xl space-y-3">
-          <p className="text-eyebrow text-accent-ink">{hydrated && firstName ? `Welcome back, ${firstName}` : "Applicable"}</p>
-          <h1 className="text-display text-[2.125rem] leading-[1.08] text-balance text-ink sm:text-[2.875rem]">
-            Paste a job. Get an application that <em className="text-accent">fits</em>.
+      <section className="mb-12 sm:mb-14">
+        <div className="mb-7 max-w-3xl space-y-3 sm:mb-9">
+          <h1 className="text-display text-[2.25rem] text-balance text-ink sm:text-[3.25rem]">
+            Paste a job. Get an application that <Fits />.
           </h1>
           <p className="max-w-xl text-[0.9375rem] leading-relaxed text-pretty text-ink-muted sm:text-base">
-            A CV and cover letter rewritten in the posting’s own language, scored the way applicant tracking systems read them — and checked so nothing is ever invented.
+            A CV and cover letter rewritten in the posting’s own language, scored the way applicant tracking systems read them, and checked so nothing is ever invented.
           </p>
         </div>
-        <Composer />
-        {needsSetup ? <SetupSteps profileReady={profileReady} ai={ai} /> : null}
+        <Press hydrated={hydrated} profile={profile} />
       </section>
 
-      <section className="space-y-5">
+      {needsSetup ? (
+        <div className="mb-12 sm:mb-14">
+          <SetupList profileReady={profileReady} ai={ai} />
+        </div>
+      ) : null}
+
+      <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <h2 className="text-display text-[1.5rem] text-ink">Your applications</h2>
+          <h2 className="text-display text-[1.5rem] text-ink">
+            Your applications
+            {applications.length > 0 ? <span className="text-data ml-2.5 text-[0.9375rem] font-medium tracking-normal text-ink-faint">{applications.length}</span> : null}
+          </h2>
           {applications.length > 1 ? (
             <div className="flex flex-wrap gap-1.5">
-              <Chip size="sm" tone="accent" variant={filter === "all" ? "soft" : "outline"} selected={filter === "all"} onClick={() => setFilter("all")}>
+              <FilterChip selected={filter === "all"} onClick={() => setFilter("all")}>
                 All · {applications.length}
-              </Chip>
+              </FilterChip>
               {APPLICATION_STATUSES.filter((s) => counts.get(s)).map((s) => (
-                <Chip key={s} size="sm" tone="accent" variant={filter === s ? "soft" : "outline"} selected={filter === s} onClick={() => setFilter(s)}>
+                <FilterChip key={s} selected={filter === s} onClick={() => setFilter(s)}>
                   {STATUS_LABEL[s]} · {counts.get(s)}
-                </Chip>
+                </FilterChip>
               ))}
             </div>
           ) : null}
         </div>
 
         {!hydrated ? (
-          <div className="grid gap-3 md:grid-cols-2">
-            <Skeleton className="h-28" />
-            <Skeleton className="h-28" />
+          <div className="space-y-px">
+            <Skeleton className="h-[4.75rem]" />
+            <Skeleton className="h-[4.75rem]" />
           </div>
         ) : applications.length === 0 ? (
           <EmptyState icon={<FileText aria-hidden="true" />} title="Nothing here yet" framed action={<Button asChild variant="primary" trailingIcon={<ArrowRight aria-hidden="true" />}><Link href="/new">Start your first application</Link></Button>}>
             Every job you tailor for is saved here with its CV, cover letter and match score.
           </EmptyState>
         ) : (
-          <ul className="grid gap-3 md:grid-cols-2">
+          <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-card">
             {visible.map((app) => (
-              <li key={app.id}>
-                <ApplicationCard app={app} onDelete={setToDelete} />
-              </li>
+              <ApplicationRow key={app.id} app={app} onDelete={setToDelete} />
             ))}
           </ul>
         )}

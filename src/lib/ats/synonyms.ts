@@ -11,13 +11,17 @@
  * written as acronyms ("REST", not "the rest of the team"). Names that are
  * ordinary words ("Node", "Excel") go through the matcher's name rules, so
  * "200 nodes" is not Node.js.
+ *
+ * A pair must be the same thing under two names. Related things are not:
+ * AngularJS is not Angular, and "version control" may be SVN, so neither is
+ * paired with what a posting asks for by name.
  */
 import { phraseKey, tokenizeDetailed } from "./normalize";
 
 const GROUPS: string[][] = [
   // software & data
   ["JavaScript", "JS"], ["Node.js", "NodeJS", "node js", "Node"], ["React", "React.js", "ReactJS"],
-  ["Vue", "Vue.js", "VueJS"], ["Next.js", "NextJS"], ["Angular", "AngularJS"], ["Express", "Express.js", "ExpressJS"],
+  ["Vue", "Vue.js", "VueJS"], ["Next.js", "NextJS"], ["Express", "Express.js", "ExpressJS"],
   ["Kubernetes", "k8s"], ["Amazon Web Services", "AWS"], ["Google Cloud Platform", "GCP", "Google Cloud"],
   ["Microsoft Azure", "Azure"], ["continuous integration", "CI"], ["continuous delivery", "continuous deployment", "CD"],
   ["CI/CD", "continuous integration and continuous delivery", "continuous integration/continuous deployment", "CICD"],
@@ -32,7 +36,7 @@ const GROUPS: string[][] = [
   ["quality assurance", "QA"], ["infrastructure as code", "IaC"], ["site reliability engineering", "SRE"],
   ["DevOps", "dev ops"], ["frontend", "front-end", "front end"], ["backend", "back-end", "back end"],
   ["full stack", "full-stack", "fullstack"], ["dotnet", ".NET", "dot net"], ["C#", "C sharp", "CSharp"],
-  ["C++", "cpp"], ["Golang", "Go"], ["HTML5", "HTML"], ["CSS3", "CSS"], ["version control", "Git"],
+  ["C++", "cpp"], ["Golang", "Go"], ["HTML5", "HTML"], ["CSS3", "CSS"],
   ["single sign-on", "SSO"], ["identity and access management", "IAM"], ["virtual private cloud", "VPC"],
   ["software as a service", "SaaS"], ["platform as a service", "PaaS"], ["internet of things", "IoT"],
   ["graphical user interface", "GUI"], ["command line interface", "CLI"], ["data warehouse", "data warehousing", "DWH"],

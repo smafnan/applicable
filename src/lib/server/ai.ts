@@ -1,11 +1,14 @@
 /** Server-side request plumbing shared by the AI routes. */
 import type { z } from "zod";
-import { HEADER_API_KEY, HEADER_MODEL, type ApiErrorBody, type StreamEvent } from "@/lib/api-types";
+import { HEADER_API_KEY, HEADER_ENGINE, HEADER_LOCAL_MODEL, HEADER_MODEL, type ApiErrorBody, type StatusResponse, type StreamEvent } from "@/lib/api-types";
+import { createClaudeCliLlm } from "@/lib/ai/claude-cli";
 import { createAnthropicLlm, toErrorBody, type Llm } from "@/lib/ai/llm";
+import { createOllamaLlm } from "@/lib/ai/ollama";
 import type { StepContext } from "@/lib/ai/pipeline";
-import { AI_MODELS, DEFAULT_AI_MODEL } from "@/lib/types";
-import { checkAccess, jsonError } from "./access";
+import { AI_MODELS, DEFAULT_AI_MODEL, ENGINE_CHOICES, type EngineChoice } from "@/lib/types";
+import { accessCodeRequired, checkAccess, jsonError } from "./access";
 import { MB, readJsonBody, RequestError } from "./body";
+import { claudePlanState, defaultLocalModel, localEnginesAllowed, localEnginesStatus, ollamaState } from "./local-engines";
 
 const isModel = (id: string | null | undefined): id is string => !!id && AI_MODELS.some((m) => m.id === id);
 
@@ -14,8 +17,18 @@ export function defaultModel(): string {
   return isModel(env) ? env : DEFAULT_AI_MODEL;
 }
 
-/** The user's own key (sent per request, never stored) wins over the server's. */
-export function resolveLlm(req: Request): Llm | ApiErrorBody {
+const NOT_THIS_COMPUTER: ApiErrorBody = {
+  code: "engine_unavailable",
+  message: "Your Claude plan and local models can only be used when Applicable runs on your own computer. Here, add a Claude API key in Settings.",
+};
+
+function claudeModel(req: Request): string {
+  const asked = req.headers.get(HEADER_MODEL)?.trim();
+  return isModel(asked) ? asked : defaultModel();
+}
+
+/** The Claude API with the user's own key (sent per request, never stored) or else the server's. */
+function apiLlm(req: Request): Llm | ApiErrorBody {
   const own = req.headers.get(HEADER_API_KEY)?.trim();
   const apiKey = own || process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey) {
@@ -24,8 +37,83 @@ export function resolveLlm(req: Request): Llm | ApiErrorBody {
   if (/\s/.test(apiKey) || apiKey.length < 20) {
     return { code: "invalid_api_key", message: "That does not look like a Claude API key. Check it in Settings." };
   }
-  const asked = req.headers.get(HEADER_MODEL)?.trim();
-  return createAnthropicLlm({ apiKey, model: isModel(asked) ? asked : defaultModel(), keySource: own ? "user" : "server" });
+  return createAnthropicLlm({ apiKey, model: claudeModel(req), keySource: own ? "user" : "server" });
+}
+
+/** The user's Claude plan, through Claude Code on this computer. */
+async function planLlm(req: Request): Promise<Llm | ApiErrorBody> {
+  const claude = await claudePlanState();
+  if (!claude.installed || !claude.bin) {
+    return { code: "engine_unavailable", message: "Claude Code was not found on this computer. Install it from claude.com/claude-code and sign in with your Claude account, or pick another engine in Settings." };
+  }
+  if (!claude.signedIn) {
+    return { code: "engine_unavailable", message: "Claude Code on this computer is signed out. Open a terminal, run “claude”, sign in with your Claude account, then try again." };
+  }
+  return createClaudeCliLlm({ model: claudeModel(req), bin: claude.bin });
+}
+
+/** A model on this computer, through Ollama. Only an installed model is ever asked for. */
+async function localLlm(req: Request): Promise<Llm | ApiErrorBody> {
+  const ollama = await ollamaState();
+  if (!ollama.running) {
+    return { code: "engine_unavailable", message: "Ollama is not running on this computer. Start Ollama, then try again, or pick another engine in Settings." };
+  }
+  const asked = req.headers.get(HEADER_LOCAL_MODEL)?.trim();
+  const model = (asked ? ollama.models.find((m) => m.name === asked) : undefined) ?? (asked ? null : defaultLocalModel(ollama.models));
+  if (!model) {
+    return {
+      code: "engine_unavailable",
+      message: asked
+        ? `The local model “${asked.slice(0, 80)}” is not installed in Ollama. Pick an installed model in Settings.`
+        : "Ollama has no model installed yet. Settings shows how to add one.",
+    };
+  }
+  const maxWindow = Number(process.env.APPLICABLE_LOCAL_MAX_CONTEXT);
+  return createOllamaLlm({
+    model: model.name,
+    vision: model.vision,
+    thinking: model.thinking,
+    baseUrl: ollama.baseUrl,
+    contextLength: model.contextLength ?? undefined,
+    maxWindow: Number.isFinite(maxWindow) && maxWindow >= 8192 ? maxWindow : undefined,
+  });
+}
+
+/**
+ * The engine for this request. Settings names one, or "auto": an API key if
+ * there is one (the user's, then the server's), else the Claude plan of this
+ * computer, else a local model.
+ */
+export async function resolveLlm(req: Request): Promise<Llm | ApiErrorBody> {
+  const asked = req.headers.get(HEADER_ENGINE)?.trim().toLowerCase();
+  const choice: EngineChoice = ENGINE_CHOICES.find((c) => c === asked) ?? "auto";
+  const hasKey = !!(req.headers.get(HEADER_API_KEY)?.trim() || process.env.ANTHROPIC_API_KEY?.trim());
+  if (choice === "api" || (choice === "auto" && hasKey)) return apiLlm(req);
+  if (!localEnginesAllowed(req)) return choice === "auto" ? apiLlm(req) : NOT_THIS_COMPUTER;
+  if (choice === "claude-plan") return planLlm(req);
+  if (choice === "local") return localLlm(req);
+  if ((await claudePlanState()).signedIn) return planLlm(req);
+  const ollama = await ollamaState();
+  if (ollama.running && ollama.models.length) return localLlm(req);
+  return { code: "no_api_key", message: "No AI engine is ready yet. Open Settings to use your Claude plan, a local model or an API key." };
+}
+
+/** What the browser is told about how this server can reach a model. */
+export async function statusFor(req: Request): Promise<StatusResponse> {
+  const body: StatusResponse = {
+    serverKey: !!process.env.ANTHROPIC_API_KEY?.trim(),
+    accessCodeRequired: accessCodeRequired(),
+    defaultModel: defaultModel(),
+  };
+  // What this computer has installed is told only to this computer's own page
+  // (and, where an access code is set, only with the code).
+  if (localEnginesAllowed(req) && !checkAccess(req)) body.local = localEnginesStatus(await claudePlanState(), await ollamaState());
+  return body;
+}
+
+/** The route's own limit, or the engine's when it needs longer (still capped by the host, see below). */
+export function engineSeconds(llm: Pick<Llm, "timeBudgetSec">, routeSeconds: number): number {
+  return Math.max(routeSeconds, llm.timeBudgetSec ?? 0);
 }
 
 /**
@@ -142,7 +230,7 @@ export function streamRoute<I, O>(
   return async function POST(req: Request): Promise<Response> {
     const denied = checkAccess(req);
     if (denied) return jsonError(denied);
-    const llm = resolveLlm(req);
+    const llm = await resolveLlm(req);
     if ("code" in llm) return jsonError(llm);
     let body: unknown;
     try {
@@ -152,6 +240,6 @@ export function streamRoute<I, O>(
     }
     const parsed = schema.safeParse(body);
     if (!parsed.success) return jsonError(BAD_REQUEST);
-    return ndjsonStream(req, (s) => run({ llm, ...s }, parsed.data), maxDurationSec, wording);
+    return ndjsonStream(req, (s) => run({ llm, ...s }, parsed.data), engineSeconds(llm, maxDurationSec), wording);
   };
 }

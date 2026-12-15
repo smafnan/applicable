@@ -6,6 +6,8 @@ import {
   ApiError,
   HEADER_ACCESS_CODE,
   HEADER_API_KEY,
+  HEADER_ENGINE,
+  HEADER_LOCAL_MODEL,
   HEADER_MODEL,
   type ApiErrorBody,
   type CoverLetterRequest,
@@ -29,6 +31,10 @@ export interface Credentials {
   apiKey?: string;
   accessCode?: string;
   model?: string;
+  /** The engine chosen in Settings ("auto" when absent). */
+  engine?: string;
+  /** The local model chosen in Settings. */
+  localModel?: string;
 }
 
 export interface CallOptions {
@@ -49,6 +55,9 @@ function authHeaders(): Record<string, string> {
   if (c.apiKey?.trim()) h[HEADER_API_KEY] = c.apiKey.trim();
   if (c.accessCode?.trim()) h[HEADER_ACCESS_CODE] = c.accessCode.trim();
   if (c.model?.trim()) h[HEADER_MODEL] = c.model.trim();
+  if (c.engine?.trim()) h[HEADER_ENGINE] = c.engine.trim();
+  // Header values are plain ASCII; a model tag always is.
+  if (c.localModel?.trim() && /^[\w.\-/:]+$/.test(c.localModel.trim())) h[HEADER_LOCAL_MODEL] = c.localModel.trim();
   return h;
 }
 
@@ -149,7 +158,9 @@ export const api = {
   async status(signal?: AbortSignal): Promise<StatusResponse> {
     let res: Response;
     try {
-      res = await fetch("/api/status", { signal, cache: "no-store" });
+      // The access code goes along: where one is set, the server only says what this computer has installed to someone who knows it.
+      const code = getCredentials().accessCode?.trim();
+      res = await fetch("/api/status", { signal, cache: "no-store", headers: code ? { [HEADER_ACCESS_CODE]: code } : undefined });
     } catch (err) {
       if (isAbort(err)) throw err;
       throw new ApiError("internal", "Could not reach the server.");

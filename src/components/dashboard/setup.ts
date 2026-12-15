@@ -9,7 +9,21 @@ export interface ConnectStep {
 }
 
 /** The dashboard's "Connect Claude" setup step, worded for how this app reaches Claude. */
-export function connectStep(ai: Pick<AiStatus, "ready" | "needsKey" | "needsAccessCode" | "keySource" | "server">): ConnectStep {
+export function connectStep(ai: Pick<AiStatus, "ready" | "needsKey" | "needsAccessCode" | "keySource" | "server"> & Partial<Pick<AiStatus, "needsEngine" | "engine">>): ConnectStep {
+  if (ai.needsEngine && !ai.needsAccessCode) {
+    return {
+      done: false,
+      text: "Choose how Applicable reads postings and drafts for you: your Claude plan, a model on this computer, or an API key.",
+      cta: "Choose an engine",
+    };
+  }
+  if (ai.engine === "claude-plan" && !ai.needsAccessCode) {
+    const plan = ai.server?.local?.claudePlan.plan;
+    return { done: true, text: `Connected through your Claude ${plan ? `${plan[0].toUpperCase()}${plan.slice(1)} ` : ""}plan on this computer. No API key needed.`, cta: null };
+  }
+  if (ai.engine === "local" && !ai.needsAccessCode) {
+    return { done: true, text: "Drafting with a model on this computer. Nothing leaves it, and no account is needed.", cta: null };
+  }
   if (ai.needsKey && ai.needsAccessCode) {
     return {
       done: false,
@@ -24,7 +38,9 @@ export function connectStep(ai: Pick<AiStatus, "ready" | "needsKey" | "needsAcce
     const text =
       ai.keySource === "user"
         ? "Your API key is saved, but this app is also protected by an access code. Enter the code you were given in Settings."
-        : "This app has its own Claude key, protected by an access code. Enter the code you were given in Settings.";
+        : ai.engine === "claude-plan" || ai.engine === "local" || ai.needsEngine
+          ? "This app is protected by an access code. Enter the code you were given in Settings."
+          : "This app has its own Claude key, protected by an access code. Enter the code you were given in Settings.";
     return { done: false, text, cta: "Enter access code" };
   }
   if (ai.keySource === "user") return { done: true, text: "Connected with your own Claude API key. It stays in this browser.", cta: null };

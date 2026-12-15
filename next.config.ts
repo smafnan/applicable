@@ -9,6 +9,11 @@ const nextConfig: NextConfig = {
   env: {
     APP_MAX_DURATION_SECONDS: process.env.APP_MAX_DURATION_SECONDS ?? (process.env.NETLIFY === "true" ? "60" : ""),
   },
+  // `next start` only serves this computer (the scripts bind 127.0.0.1), where
+  // gzip saves nothing and holds back the progress lines of a streamed answer.
+  // It also failed with "insufficient memory" while a local model was loaded.
+  // Netlify compresses at its edge.
+  compress: false,
   cacheComponents: true,
   partialPrefetching: true,
   // Server-only parsing libraries: keep them out of the bundler.

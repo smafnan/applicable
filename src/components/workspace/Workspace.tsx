@@ -367,7 +367,7 @@ function WorkspaceInner({ app }: { app: Application }) {
             <Link href="/" aria-label="Back to applications" className="grid size-8 shrink-0 place-items-center rounded-control text-ink-muted transition-colors hover:bg-ink/6 hover:text-ink pointer-coarse:size-11">
               <ArrowLeft aria-hidden="true" className="size-4" />
             </Link>
-            <ScoreRing value={report.score} size={44} strokeWidth={5} label="ATS match score" animate={false} className="shrink-0" />
+            <ScoreRing value={report.score} size={44} label="ATS match score" animate={false} className="shrink-0" />
             <div className="min-w-0 flex-1">
               <h1 className="truncate text-[1.0625rem] leading-tight font-bold text-ink">{app.analysis.title || "Untitled role"}</h1>
               <p className="flex items-center gap-2 truncate text-xs font-medium text-ink-muted">
@@ -574,7 +574,7 @@ function WorkspaceInner({ app }: { app: Application }) {
                 {showLetterEmpty ? (
                   <div className="rounded-card border border-dashed border-line-strong bg-surface/70 p-10 text-center text-sm text-ink-muted">The cover letter will appear here once it is written.</div>
                 ) : plain ? (
-                  <pre className="sheet-paper overflow-x-auto rounded-[0.5rem] p-6 font-mono text-[0.75rem] leading-relaxed whitespace-pre-wrap text-ink-soft sm:p-10">{plainText}</pre>
+                  <pre className="sheet-paper overflow-x-auto rounded-[2px] p-6 font-mono text-[0.75rem] leading-relaxed whitespace-pre-wrap text-ink-soft sm:p-10">{plainText}</pre>
                 ) : (
                   <PagedDocument design={design} maxScale={1.15} onPageCount={setPages}>
                     {docNode}

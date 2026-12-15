@@ -61,7 +61,7 @@ export function SegmentedControl<T extends string = string>({
       aria-label={ariaLabel}
       aria-labelledby={ariaLabel ? undefined : labelledBy}
       aria-describedby={control["aria-describedby"]}
-      className={cn("gap-1 rounded-[0.875rem] border border-line bg-surface-sunken p-1", LAYOUTS[layout], className)}
+      className={cn("gap-1 rounded-card border border-line bg-surface-sunken p-1", LAYOUTS[layout], className)}
     >
       {options.map((option) => (
         <RadioGroup.Item
@@ -70,7 +70,7 @@ export function SegmentedControl<T extends string = string>({
           disabled={option.disabled}
           aria-label={option["aria-label"]}
           className={cn(
-            "inline-flex min-w-0 items-center justify-center gap-1.5 rounded-[0.625rem] px-3 font-semibold whitespace-nowrap text-ink-muted select-none",
+            "inline-flex min-w-0 items-center justify-center gap-1.5 rounded-control px-3 font-semibold whitespace-nowrap text-ink-muted select-none",
             "transition-[background-color,color,box-shadow] duration-150 ease-soft hover:text-ink",
             "data-[state=checked]:bg-surface data-[state=checked]:text-ink data-[state=checked]:shadow-card",
             "disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0",

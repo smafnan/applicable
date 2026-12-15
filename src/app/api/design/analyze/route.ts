@@ -2,7 +2,7 @@ import { analyzeDesign } from "@/lib/ai/pipeline";
 import { pdfLayoutHintsInWorker } from "@/lib/ingest/isolated";
 import { MAX_FILE_BYTES } from "@/lib/ingest/limits";
 import { checkAccess, jsonError } from "@/lib/server/access";
-import { BAD_REQUEST, ndjsonStream, resolveLlm } from "@/lib/server/ai";
+import { BAD_REQUEST, engineSeconds, ndjsonStream, resolveLlm } from "@/lib/server/ai";
 import { MB, readFormBody, RequestError } from "@/lib/server/body";
 
 export const maxDuration = 300;
@@ -32,7 +32,7 @@ function sniff(data: Uint8Array): Media | null {
 export async function POST(req: Request): Promise<Response> {
   const denied = checkAccess(req);
   if (denied) return jsonError(denied);
-  const llm = resolveLlm(req);
+  const llm = await resolveLlm(req);
   if ("code" in llm) return jsonError(llm);
 
   let data: Uint8Array;
@@ -49,6 +49,12 @@ export async function POST(req: Request): Promise<Response> {
   if (!mediaType) {
     return jsonError({ code: "unsupported_file", message: "Upload the sample as a PDF or as an image (PNG, JPG or WEBP). For a Word file, save it as PDF first." });
   }
+  if (mediaType === "application/pdf" && llm.reads?.pdf === false) {
+    return jsonError({ code: "unsupported_file", message: "The local model can only look at an image of the sample. Upload a PNG or JPG of the page, or switch to Claude in Settings." });
+  }
+  if (mediaType !== "application/pdf" && llm.reads?.image === false) {
+    return jsonError({ code: "unsupported_file", message: "This local model cannot read images, so it cannot copy a design. Pick a model that can in Settings, or switch to Claude." });
+  }
   return ndjsonStream(
     req,
     async (s) => {
@@ -57,7 +63,7 @@ export async function POST(req: Request): Promise<Response> {
       const hints = mediaType === "application/pdf" ? await pdfLayoutHintsInWorker(data, s.signal) : null;
       return analyzeDesign({ llm, ...s }, { base64: Buffer.from(data).toString("base64"), mediaType, hints });
     },
-    maxDuration,
+    engineSeconds(llm, maxDuration),
     WORDING,
   );
 }

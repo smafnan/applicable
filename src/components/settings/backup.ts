@@ -18,11 +18,12 @@ function contents(data: AppData, own: boolean): string {
 }
 
 /**
- * The settings a restore replaces (all but the credentials, which backups
- * never contain), as text that compares by value whatever the key order.
+ * The settings a restore replaces (all but the credentials and the choice of
+ * AI engine, which backups never contain), as text that compares by value
+ * whatever the key order.
  */
 function restoredSettings(settings: Settings): string {
-  const { apiKey: _apiKey, accessCode: _accessCode, ...rest } = settings;
+  const { apiKey: _apiKey, accessCode: _accessCode, engine: _engine, localModel: _localModel, ...rest } = settings;
   const sorted = (_key: string, value: unknown) =>
     value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value;
   return JSON.stringify(rest, sorted);
@@ -56,7 +57,7 @@ export function describeRestore(backup: { data: AppData; report: RepairReport; e
   const empty = !current.profile && !current.applications.length && !current.customDesigns.length;
   // importData replaces every setting except the credentials.
   const settings = settingsChange(backup.data.settings, current.settings);
-  const kept = "Your API key and access code are kept.";
+  const kept = "Your API key, access code and choice of AI engine are kept.";
   const description = empty
     ? `This restores ${source} ${settings} ${kept}`
     : `This replaces ${contents(current, true)} in this browser with ${source} ${settings} Anything added or changed since the backup was made will be lost. ${kept}`;

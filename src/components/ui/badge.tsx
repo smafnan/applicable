@@ -17,7 +17,7 @@ export function Badge({ tone = "neutral", variant = "soft", size = "md", dot = f
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-full border font-semibold whitespace-nowrap",
+        "inline-flex shrink-0 items-center gap-1.5 rounded-[3px] border font-semibold whitespace-nowrap",
         size === "sm" ? "h-5 px-2 text-[0.6875rem]" : "h-6 px-2.5 text-xs",
         "[&_svg]:size-3.5 [&_svg]:shrink-0",
         palette[tone],
@@ -26,7 +26,7 @@ export function Badge({ tone = "neutral", variant = "soft", size = "md", dot = f
       {...props}
     >
       {dot ? (
-        <span aria-hidden="true" className={cn("size-1.5 rounded-full", variant === "solid" ? "bg-white" : TONE_FILL[tone])} />
+        <span aria-hidden="true" className={cn("size-1.5 rounded-[1px]", variant === "solid" ? "bg-white" : TONE_FILL[tone])} />
       ) : null}
       {icon}
       {children}

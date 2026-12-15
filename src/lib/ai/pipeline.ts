@@ -20,6 +20,7 @@ import {
   checkIntegrity,
   countWords,
   coverLetterBody,
+  dateKey,
   extractNumbers,
   finalizeKeywords,
   findKeyword,
@@ -32,6 +33,7 @@ import {
   usableKeywords,
 } from "@/lib/ats";
 import { resumeLocations } from "@/lib/ats/locations";
+import { wordLength } from "@/lib/ats/normalize";
 import { contrastRatio, readableOn } from "@/lib/design/color";
 import { normalizeDesignSpec } from "@/lib/design/spec";
 import { analysisText } from "@/lib/job-text";
@@ -287,20 +289,16 @@ export async function matchKeywords(ctx: StepContext, input: { profile: MasterPr
 /* 4. Tailored CV                                                      */
 /* ------------------------------------------------------------------ */
 
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-
+/**
+ * A date field as a month count. Read with dateKey, so "heute", "aktuell",
+ * "März 2019" and "févr. 2020" count the same here as in the integrity rules.
+ */
 function monthIndex(date: string, now: Date, isEnd: boolean): number | null {
-  const d = date.trim().toLowerCase();
-  if (/present|current|now|today|ongoing/.test(d)) return now.getFullYear() * 12 + now.getMonth();
-  const year = d.match(/\b(?:19|20)\d{2}\b/)?.[0];
-  if (!year) return null;
-  const word = d.match(/[a-z]{3,}/)?.[0]?.slice(0, 3);
-  let month = word ? MONTHS.indexOf(word) : -1;
-  if (month < 0) {
-    const m = d.replace(year, " ").match(/\b(\d{1,2})\b/);
-    month = m && +m[1] >= 1 && +m[1] <= 12 ? +m[1] - 1 : isEnd ? 11 : 0;
-  }
-  return +year * 12 + month;
+  const key = dateKey(date);
+  if (key === "present") return now.getFullYear() * 12 + now.getMonth();
+  const m = key.match(/^((?:19|20)\d{2})(?:-(\d{1,2}))?$/);
+  if (!m) return null;
+  return +m[1] * 12 + (m[2] ? +m[2] - 1 : isEnd ? 11 : 0);
 }
 
 /** Years of work experience from the profile's dated roles, overlaps counted once. */
@@ -321,6 +319,28 @@ export function careerYears(profile: Pick<MasterProfile, "experience">, now = ne
     cursor = Math.max(cursor, e);
   }
   return Math.floor(months / 12);
+}
+
+const YEARS_STATED = /(\d{1,2})\s?\+?\s?(?:years?|yrs?|jahren?|ans|années?|años?|anni|jaar|jaren|anos?)(?!\p{L})/giu;
+
+/** The numbers of years a text states: "8 years of experience" gives [8]. */
+const statedYears = (text: string) => [...text.matchAll(YEARS_STATED)].map((m) => +m[1]);
+
+/**
+ * A note for the candidate when the CV states more years of experience than
+ * their own profile does. The CV's figure comes from the role dates
+ * (careerYears). That is right when the profile's sentence is a few years old,
+ * and wrong when the candidate counts only part of their career on purpose, so
+ * the choice is put to them.
+ */
+export function tenureNote(profile: MasterProfile, resume: ResumeDoc, now: Date): string | null {
+  const dated = careerYears(profile, now);
+  const own = statedYears(`${profile.contact.headline}\n${profile.summary}`);
+  if (dated <= 0 || own.length === 0) return null;
+  const most = Math.max(...own);
+  const drafted = Math.max(0, ...statedYears(`${resume.contact.headline}\n${resume.summary}`));
+  if (drafted <= most) return null;
+  return `Your profile says ${most} years of experience; your role dates add up to ${dated}, and the CV says ${drafted}. Change the summary if you want your own figure.`;
 }
 
 function profileForModel(profile: MasterProfile) {
@@ -405,6 +425,39 @@ function tailorUser(req: TailorRequest, now: Date): string {
 }
 
 /** Merge the model's text onto the profile's facts. Facts never come from the model. */
+/** Letters and digits only, for comparing two lines of a CV. */
+const lettersOnly = (s: string) => squash(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** Words that only join two statements. */
+const JOINERS = new Set(["and", "also", "then", "while", "plus"]);
+
+/**
+ * True when a role's intro line says nothing its bullets do not: it repeats
+ * one of them, or strings several together. Printed above the same bullets it
+ * would only make the role longer.
+ */
+export function repeatsBullets(description: string, bullets: string[]): boolean {
+  const intro = lettersOnly(description);
+  const lines = bullets.map(lettersOnly).filter(Boolean);
+  if (!intro || lines.length === 0) return false;
+  let rest = ` ${intro} `;
+  // Longest first, so a bullet is not broken up by a shorter one inside it.
+  for (const line of [...lines].sort((x, y) => y.length - x.length)) rest = rest.split(` ${line} `).join(" | ");
+  // What is left around the repeated bullets must be joining words or a piece of another bullet.
+  return rest.split("|").every((piece) => {
+    const words = piece.split(" ").filter(Boolean);
+    while (words.length && JOINERS.has(words[0])) words.shift();
+    while (words.length && JOINERS.has(words[words.length - 1])) words.pop();
+    return words.length === 0 || lines.some((line) => ` ${line} `.includes(` ${words.join(" ")} `));
+  });
+}
+
+/** The intro line of a role or project, left out when it only repeats the bullets under it. */
+const introLine = (description: string, bullets: string[]) => {
+  const line = description.replace(/\s+/g, " ").trim();
+  return repeatsBullets(line, bullets) ? "" : line;
+};
+
 export function applyTailoring(req: TailorRequest, out: TailorOut): { resume: ResumeDoc; notes: string[] } {
   const { profile, analysis, matches } = req;
   const notes: string[] = [];
@@ -463,7 +516,9 @@ export function applyTailoring(req: TailorRequest, out: TailorOut): { resume: Re
     summary: out.summary.replace(/\s+/g, " ").trim() || profile.summary,
     experience: profile.experience.map((p) => {
       const o = exp.get(p.id);
-      return o ? { ...p, description: o.description.replace(/\s+/g, " ").trim(), bullets: cleanList(o.bullets) } : p;
+      if (!o) return p;
+      const bullets = cleanList(o.bullets);
+      return { ...p, description: introLine(o.description, bullets), bullets };
     }),
     education: profile.education.map((p) => {
       const o = edu.get(p.id);
@@ -475,7 +530,8 @@ export function applyTailoring(req: TailorRequest, out: TailorOut): { resume: Re
       .map((p) => {
         const o = proj.get(p.id)!;
         const tech = cleanList(o.technologies).filter((t) => !isGap(t));
-        return { ...p, description: o.description.replace(/\s+/g, " ").trim(), bullets: cleanList(o.bullets), technologies: tech.length ? tech : p.technologies };
+        const bullets = cleanList(o.bullets);
+        return { ...p, description: introLine(o.description, bullets), bullets, technologies: tech.length ? tech : p.technologies };
       }),
     certifications,
     languages: profile.languages,
@@ -550,14 +606,59 @@ const sameLocation = (a: string, b: string) => {
   return norm(a) === norm(b);
 };
 
-/** The audit's findings about one document (`doc`) as flags. */
-function auditFlags(issues: AuditOut["issues"], reviewText: string, existing: IntegrityFlag[], doc: "resume" | "letter"): IntegrityFlag[] {
+/** Shortest quote the own-words rule applies to: a statement, not a stray number or word. */
+const OWN_WORDS_MIN = 4;
+
+/**
+ * Says whether a finding of the fact-check quotes the candidate's own words:
+ * every line of the draft that holds the quote is, as a whole, word for word
+ * in their record, and a line under a role or project is in that same entry
+ * of the record. Such a finding is the checking model's mistake, not the
+ * draft's: all it can say is "the record does not show this", and the record
+ * shows exactly this line. Smaller models report lines copied from the record
+ * this way quite often.
+ *
+ * A line the draft has added anything to is not the candidate's own, whichever
+ * part of it the finding quotes; nor is a line moved to another employer.
+ */
+export function ownWords(profile: MasterProfile, resume: ResumeDoc): (quote: string) => boolean {
+  const bare = (text: string) => squash(text).replace(/[.;,\s]+$/, "");
+  const entryText = (e: { description: string; bullets: string[] }) => squash([e.description, ...e.bullets].join("\n"));
+  const whole = squash(profileToPlainText({ ...profile, rawText: "" }));
+  const recorded = new Map([...profile.experience, ...profile.projects].map((e) => [e.id, entryText(e)]));
+  // Each line of the draft, with the part of the record it has to be found in.
+  const lines: Array<{ text: string; record: string }> = [];
+  const add = (text: string, record: string) => {
+    const line = bare(text);
+    if (line) lines.push({ text: line, record });
+  };
+  for (const e of [...resume.experience, ...resume.projects]) for (const text of [e.description, ...e.bullets]) add(text, recorded.get(e.id) ?? "");
+  add(resume.summary, whole);
+  add(resume.contact.headline, whole);
+  for (const e of resume.education) for (const detail of e.details) add(detail, whole);
+  for (const section of resume.custom) for (const item of section.items) for (const bullet of item.bullets) add(bullet, whole);
+  return (quote) => {
+    const words = bare(quote);
+    if (words.split(" ").length < OWN_WORDS_MIN) return false;
+    const holding = lines.filter((line) => line.text.includes(words));
+    return holding.length > 0 && holding.every((line) => line.record.includes(line.text));
+  };
+}
+
+/**
+ * The audit's findings about one document (`doc`) as flags. `own` tells which
+ * quotes are the candidate's own words (ownWords); a letter is prose of its
+ * own, so nothing in it is.
+ */
+function auditFlags(issues: AuditOut["issues"], reviewText: string, existing: IntegrityFlag[], doc: "resume" | "letter", own: (quote: string) => boolean = () => false): IntegrityFlag[] {
   const flat = squash(reviewText);
   const out: IntegrityFlag[] = [];
   for (const issue of issues) {
     const text = issue.text.trim();
     // An issue must point at words that are really in the draft.
     if (text.length < 2 || !flat.includes(squash(text))) continue;
+    // And at words the record does not already contain as they stand.
+    if (own(text)) continue;
     // Skip it only when the rule engine already flags the same words on the same line.
     if (existing.some((f) => f.type === issue.type && sameLocation(f.location, issue.location) && squash(f.text).includes(squash(text)))) continue;
     if (out.some((f) => f.type === issue.type && squash(f.text) === squash(text))) continue;
@@ -657,7 +758,7 @@ async function auditResume(ctx: StepContext, req: TailorRequest, now: Date, ev: 
       const { value, ms } = await timed(ctx, () =>
         ask(ctx, { step: "tailor-audit", system: AUDIT_SYSTEM, user: [{ type: "text", text: auditCvUser(req, now, reviewText) }], schema: auditOut, effort: "medium", maxTokens: 32000 }),
       );
-      return { flags: auditFlags(value.issues, reviewText, ev.flags, "resume"), ms };
+      return { flags: auditFlags(value.issues, reviewText, ev.flags, "resume", ownWords(req.profile, ev.resume)), ms };
     } catch (err) {
       // The deterministic checks still stand; only a cancelled request stops the run.
       if (ctx.signal?.aborted) throw err;
@@ -725,6 +826,8 @@ export async function tailorResume(ctx: StepContext, req: TailorRequest): Promis
   const notes = [...best.notes];
   const open = [...best.flags, ...audit].filter((f) => f.severity !== "low").length;
   if (open > 0) notes.push(`${open} line${open === 1 ? "" : "s"} could not be fully verified against your profile. Review the flagged items before sending.`);
+  const tenure = tenureNote(req.profile, best.resume, now);
+  if (tenure) notes.push(tenure);
   const ordered = [...(auditComplete ? [] : [AUDIT_INCOMPLETE_NOTE]), ...new Set(notes)];
   return { resume: best.resume, integrity: [...best.flags, ...audit], notes: ordered.slice(0, 8) };
 }
@@ -757,7 +860,9 @@ function buildLetter(out: CoverOut, req: CoverLetterRequest, now: Date): CoverLe
     companyAddress: "",
     subject: cleanLine(out.subject),
     greeting: cleanLine(out.greeting),
-    paragraphs: out.paragraphs.map((p) => p.replace(/\s+/g, " ").replace(/\*\*(.+?)\*\*/g, "$1").trim()).filter(Boolean),
+    // A paragraph of under four words is a stray label or sign-off ("closing", "Best regards,"), which small models
+    // sometimes put here. wordLength, so a paragraph in Chinese or Japanese is measured by its characters.
+    paragraphs: out.paragraphs.map((p) => p.replace(/\s+/g, " ").replace(/\*\*(.+?)\*\*/g, "$1").trim()).filter((p) => wordLength(p) >= 4),
     closing: cleanLine(out.closing),
     signature: req.profile.contact.fullName,
   };

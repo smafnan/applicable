@@ -49,6 +49,25 @@ describe("the dashboard's Connect Claude step", () => {
     });
   });
 
+  it("on the user's own computer: names the Claude plan or the local model, and never asks for a key that is not needed", () => {
+    const here = (signedIn: boolean, models: string[]): StatusResponse => ({
+      ...open,
+      serverKey: false,
+      local: {
+        claudePlan: { installed: true, signedIn, plan: signedIn ? "max" : null, usage: null },
+        ollama: { running: true, models: models.map((name) => ({ name, sizeBytes: 1, parameters: "", vision: false })), defaultModel: models[0] ?? null },
+      },
+    });
+    expect(step("", "", here(true, []))).toEqual({ done: true, text: "Connected through your Claude Max plan on this computer. No API key needed.", cta: null });
+    expect(step("", "", here(false, ["qwen3.5:9b"]))).toEqual({ done: true, text: "Drafting with a model on this computer. Nothing leaves it, and no account is needed.", cta: null });
+    expect(step("", "", here(false, []))).toEqual({
+      done: false,
+      text: "Choose how Applicable reads postings and drafts for you: your Claude plan, a model on this computer, or an API key.",
+      cta: "Choose an engine",
+    });
+    expect(step("", "", { ...here(true, []), accessCodeRequired: true })).toMatchObject({ done: false, text: "This app is protected by an access code. Enter the code you were given in Settings.", cta: "Enter access code" });
+  });
+
   it("while the status is unknown: not marked as missing, and makes no claim about the key", () => {
     expect(step("", "", null)).toEqual({ done: true, text: "Applicable reads postings and drafts with Claude. You can check the connection in Settings.", cta: null });
     expect(connectStep(aiStatusFrom({ hydrated: true, apiKey: "", accessCode: "", server: undefined }))).toMatchObject({ done: true, cta: null });

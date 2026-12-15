@@ -493,20 +493,38 @@ export type Application = z.infer<typeof applicationSchema>;
 /* ------------------------------------------------------------------ */
 
 export const AI_MODELS = [
-  { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "Recommended — best balance of quality and cost" },
-  { id: "claude-fable-5-2", label: "Claude Fable 5.2", note: "Most capable, slower and pricier" },
-  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "Faster and cheaper" },
-  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "Fastest, lowest cost" },
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "Recommended: the best balance for CV writing" },
+  { id: "claude-fable-5-2", label: "Claude Fable 5.2", note: "Most capable; slower, and heavier on cost or plan limits" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "Faster and lighter" },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "Fastest and lightest" },
 ] as const;
 export type AiModelId = (typeof AI_MODELS)[number]["id"];
 export const DEFAULT_AI_MODEL: AiModelId = "claude-opus-5-5";
+
+/**
+ * How the app reaches a model:
+ * - "api": the Claude API with an API key (the user's own or the server's).
+ * - "claude-plan": the user's Claude subscription, through the Claude Code
+ *   program signed in on the computer that runs this app. No API key.
+ * - "local": a model that runs on that computer through Ollama. No account.
+ * The last two only exist when the app runs on the user's own computer.
+ */
+export const AI_ENGINES = ["api", "claude-plan", "local"] as const;
+export type AiEngine = (typeof AI_ENGINES)[number];
+/** The choice in Settings: one engine, or "auto" for the first one that is ready. */
+export const ENGINE_CHOICES = ["auto", ...AI_ENGINES] as const;
+export type EngineChoice = (typeof ENGINE_CHOICES)[number];
 
 export const settingsSchema = z.object({
   /** User's own Claude API key (BYOK). Stored only in this browser. */
   apiKey: z.string().default(""),
   /** Access code for deployments that protect the server key. */
   accessCode: z.string().default(""),
+  /** Claude model, for the API and for the Claude plan. */
   model: z.string().default(DEFAULT_AI_MODEL),
+  engine: z.enum(ENGINE_CHOICES).catch("auto").default("auto"),
+  /** Ollama model tag for the local engine; empty lets the server pick an installed one. */
+  localModel: z.string().max(200).catch("").default(""),
   defaultDesignId: z.string().default(""),
   pageSize: z.enum(["A4", "Letter"]).default("A4"),
   defaultOptions: generationOptionsSchema.default(() => generationOptionsSchema.parse({})),

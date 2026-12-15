@@ -6,6 +6,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { z } from "zod";
 import type { ApiErrorBody, ApiErrorCode } from "@/lib/api-types";
+import type { AiEngine } from "@/lib/types";
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -29,6 +30,15 @@ export interface LlmRequest<T> {
 
 export interface Llm {
   readonly model: string;
+  /** Which engine answers. Absent in test doubles. */
+  readonly engine?: AiEngine;
+  /** Whether the engine can read PDF pages and images. Absent means both. */
+  readonly reads?: { pdf: boolean; image: boolean };
+  /**
+   * Seconds a whole route may take with this engine, when that is more than
+   * the route's own limit (a model on the user's computer is far slower).
+   */
+  readonly timeBudgetSec?: number;
   generate<T>(req: LlmRequest<T>): Promise<T>;
 }
 
@@ -67,7 +77,7 @@ export interface FinishedMessage {
   content: Array<{ type: string; text?: string }>;
 }
 
-function tryParse<T>(text: string, schema: z.ZodType<T>): { ok: true; value: T } | { ok: false; error: unknown } {
+export function tryParse<T>(text: string, schema: z.ZodType<T>): { ok: true; value: T } | { ok: false; error: unknown } {
   const trimmed = text.trim();
   if (!trimmed) return { ok: false, error: new Error("empty answer") };
   let value: unknown;
@@ -89,10 +99,10 @@ function tryParse<T>(text: string, schema: z.ZodType<T>): { ok: true; value: T }
  */
 export function readStructuredMessage<T>(message: FinishedMessage, schema: z.ZodType<T>): T {
   if (message.stop_reason === "refusal") {
-    throw new AiError("refused", "The AI declined this request. Check the pasted text for anything unusual and try again.");
+    throw new AiError("refused", REFUSED);
   }
   if (message.stop_reason === "max_tokens" || message.stop_reason === "model_context_window_exceeded") {
-    throw new AiError("truncated", "The response was cut off because the input is very long. Shorten the job description or your profile and try again.");
+    throw new AiError("truncated", CUT_OFF);
   }
   const texts = (blocks: FinishedMessage["content"]) => blocks.filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
   const lastFallback = message.content.map((b) => b.type).lastIndexOf("fallback");
@@ -107,12 +117,16 @@ export function readStructuredMessage<T>(message: FinishedMessage, schema: z.Zod
   const shape = firstError instanceof SyntaxError || (firstError instanceof Error && firstError.message === "empty answer");
   throw new AiError(
     "internal",
-    shape ? "The AI returned an answer that could not be read. Please try again." : "The AI returned an answer in an unexpected shape. Please try again.",
+    shape ? UNREADABLE : WRONG_SHAPE,
     { cause: firstError },
   );
 }
 
-const TOO_SLOW = "The AI took too long to answer. Please try again.";
+export const TOO_SLOW = "The AI took too long to answer. Please try again.";
+export const REFUSED = "The AI declined this request. Check the pasted text for anything unusual and try again.";
+export const CUT_OFF = "The response was cut off because the input is very long. Shorten the job description or your profile and try again.";
+export const UNREADABLE = "The AI returned an answer that could not be read. Please try again.";
+export const WRONG_SHAPE = "The AI returned an answer in an unexpected shape. Please try again.";
 const STOPPED = "The Claude API stopped before finishing its answer. Please try again.";
 const CONNECTION_LOST = "The connection to the Claude API was lost while the answer was being written. Please try again.";
 
@@ -151,6 +165,7 @@ export function createAnthropicLlm(opts: {
 
   return {
     model: opts.model,
+    engine: "api",
     async generate<T>(req: LlmRequest<T>): Promise<T> {
       // Only the schema goes to the API. Without the SDK's parse function the
       // stream helper does not parse (and throw) before the stop reason is read.

@@ -4,7 +4,7 @@ import { parseProfile } from "@/lib/ai/pipeline";
 import { extractTextInWorker } from "@/lib/ingest/isolated";
 import { MAX_FILE_BYTES } from "@/lib/ingest/limits";
 import { checkAccess, jsonError } from "@/lib/server/access";
-import { BAD_REQUEST, hostLimitedSeconds, ndjsonStream, resolveLlm } from "@/lib/server/ai";
+import { BAD_REQUEST, engineSeconds, hostLimitedSeconds, ndjsonStream, resolveLlm } from "@/lib/server/ai";
 import { MB, mediaTypeOf, readFormBody, readJsonBody } from "@/lib/server/body";
 
 export const maxDuration = 300;
@@ -25,7 +25,7 @@ export async function POST(req: Request): Promise<Response> {
   const arrived = Date.now();
   const denied = checkAccess(req);
   if (denied) return jsonError(denied);
-  const llm = resolveLlm(req);
+  const llm = await resolveLlm(req);
   if ("code" in llm) return jsonError(llm);
 
   let input: { text: string; filename?: string; pdfBase64?: string; warnings?: string[] };
@@ -40,6 +40,12 @@ export async function POST(req: Request): Promise<Response> {
       const extracted = await extractTextInWorker(data, file.name, file.type, { signal: req.signal });
       // A scanned PDF has no text layer: let the model read the pages themselves.
       const needsPages = extracted.kind === "pdf" && (extracted.hasTextLayer === false || extracted.text.trim().length < 200);
+      if (needsPages && llm.reads?.pdf === false) {
+        return jsonError({
+          code: "unsupported_file",
+          message: "This PDF is a scan without selectable text, which the local model cannot read. Upload a PDF with selectable text or a Word file, paste the text, or switch to Claude in Settings.",
+        });
+      }
       input = {
         text: extracted.text,
         filename: file.name,
@@ -58,5 +64,5 @@ export async function POST(req: Request): Promise<Response> {
   }
   // The upload, the wait for a parser slot and the parse have used part of the
   // route's time: plan the model's time from what is left.
-  return ndjsonStream(req, (s) => parseProfile({ llm, ...s }, input), hostLimitedSeconds(maxDuration) - (Date.now() - arrived) / 1000, WORDING);
+  return ndjsonStream(req, (s) => parseProfile({ llm, ...s }, input), hostLimitedSeconds(engineSeconds(llm, maxDuration)) - (Date.now() - arrived) / 1000, WORDING);
 }

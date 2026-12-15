@@ -12,7 +12,7 @@ export const DropdownMenuGroup = MenuPrimitive.Group;
 export const DropdownMenuRadioGroup = MenuPrimitive.RadioGroup;
 
 const ITEM =
-  "relative flex cursor-pointer items-center gap-2.5 rounded-[0.625rem] px-2.5 py-2 text-sm font-medium text-ink outline-none select-none " +
+  "relative flex cursor-pointer items-center gap-2.5 rounded-control px-2.5 py-2 text-sm font-medium text-ink outline-none select-none " +
   "pointer-coarse:min-h-11 data-highlighted:bg-accent-50 data-highlighted:text-accent-900 " +
   "data-disabled:pointer-events-none data-disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0";
 
@@ -30,7 +30,7 @@ export function DropdownMenuContent({
         align={align}
         collisionPadding={collisionPadding}
         className={cn(
-          "scrollbar-quiet z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto rounded-2xl border border-line bg-surface p-1.5 shadow-overlay",
+          "scrollbar-quiet z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto rounded-card border border-line bg-surface p-1.5 shadow-overlay",
           "origin-(--radix-dropdown-menu-content-transform-origin) data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out",
           className,
         )}

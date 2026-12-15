@@ -39,16 +39,33 @@ design sample is sent as the file you upload.
 
 ```bash
 npm install
-cp .env.example .env.local   # add ANTHROPIC_API_KEY, or paste a key in Settings instead
-npm run dev                  # http://localhost:3000
+cp .env.example .env.local   # optional, see below
+npm run dev                  # http://127.0.0.1:3000
 ```
+
+The app needs one AI engine. On your own computer there are three, and **Settings → What
+drafts for you** shows which are ready:
+
+| Engine | What it needs | Notes |
+| --- | --- | --- |
+| **Your Claude plan** | [Claude Code](https://claude.com/claude-code) installed and signed in with your Claude account (Pro or Max) | No API key. Drafting counts toward your plan's usage limits. The app starts Claude Code with every tool switched off and refuses to draft if it cannot confirm that. |
+| **A model on this computer** | [Ollama](https://ollama.com) running with a model pulled | Nothing leaves the computer and no account is needed. Slower and less exact. See [docs/local-models.md](docs/local-models.md). |
+| **Claude API key** | A key from console.anthropic.com, in Settings or as `ANTHROPIC_API_KEY` | Billed per use. The only engine on a hosted deployment. |
+
+Left on **Automatic**, the app uses an API key if there is one, then your Claude plan,
+then a local model. The first two engines are offered only when the app is opened on the
+computer it runs on, which is why `npm run dev` and `npm start` listen on `127.0.0.1`
+only. They are switched off on hosting platforms.
 
 | Variable | Purpose |
 | --- | --- |
-| `ANTHROPIC_API_KEY` | Server-side Claude key. Optional — each user can add their own key in Settings (kept in their browser, sent only with their requests). |
-| `APP_ACCESS_CODE` | Recommended on a public deployment with a server key: users must enter this code before the server key is used. |
-| `APPLICABLE_MODEL` | Default model (`claude-opus-5-5` if unset). Users can pick another in Settings. |
+| `ANTHROPIC_API_KEY` | Server-side Claude key. Optional: each user can add their own key in Settings (kept in their browser, sent only with their requests). |
+| `APP_ACCESS_CODE` | Recommended on a public deployment with a server key: users must enter this code before the server key is used. Also required reading if you bind the app to more than `127.0.0.1`. |
+| `APPLICABLE_MODEL` | Default Claude model (`claude-opus-5-5` if unset). Users can pick another in Settings. |
 | `APPLICABLE_DISABLE_FALLBACKS` | Set to `1` to turn off the automatic fallback model used when a request is declined. |
+| `APPLICABLE_LOCAL_ENGINES` | Set to `0` to switch off the Claude plan and local model engines. |
+| `APPLICABLE_CLAUDE_BIN` | Path to the Claude Code program, if it is not on `PATH`. |
+| `APPLICABLE_OLLAMA_URL`, `APPLICABLE_LOCAL_MODEL`, `APPLICABLE_LOCAL_MAX_CONTEXT` | Local model settings, see [docs/local-models.md](docs/local-models.md). |
 
 Deploy anywhere that runs Next.js (Node runtime). Drafting requests stream for up to a
 few minutes, so the host must allow long-running responses (`maxDuration` is set to 300 s
@@ -60,11 +77,13 @@ on the drafting routes).
 src/lib/types.ts            data contracts (Zod): profile, CV, cover letter, job analysis, application
 src/lib/ats/                deterministic engine: tokenising, synonym/variant matching, keyword
                             finalising, profile matching, ATS scoring, integrity checks
-src/lib/ai/                 Claude client, prompts, output schemas and the drafting pipeline
+src/lib/ai/                 the three engines behind one interface (API, Claude plan, local model),
+                            prompts, output schemas and the drafting pipeline
 src/lib/ingest/             job-posting fetch + HTML extraction, CV file parsing (PDF/DOCX/text)
 src/lib/design/             design spec, ten presets, fonts, CSS variables
 src/lib/export/             Word export and download helpers
 src/lib/store.ts            browser state (Zustand + IndexedDB), backup/restore
+src/lib/server/             engine choice, access checks, local-engine detection
 src/app/api/                route handlers (NDJSON progress streams)
 src/components/document/    CV + cover-letter renderer, pagination, print-to-PDF
 src/components/workspace/   editor, live preview, score panel

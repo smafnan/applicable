@@ -1,16 +1,149 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { CheckCircle2, Download, KeyRound, Trash2, Upload } from "lucide-react";
+import { Download, KeyRound, RefreshCw, Trash2, Upload } from "lucide-react";
 import { PageContainer } from "@/components/shell/AppShell";
-import { Button, Callout, Card, ConfirmDialog, Field, Input, PageHeader, SegmentedControl, Select, Skeleton, toast } from "@/components/ui";
+import { Badge, Button, Callout, Card, ConfirmDialog, Field, Input, PageHeader, RadioCards, SegmentedControl, Select, Skeleton, toast } from "@/components/ui";
 import { OptionsForm } from "@/components/workspace/options";
 import { PRESET_DESIGNS, DEFAULT_DESIGN_ID } from "@/lib/design/presets";
 import { downloadText } from "@/lib/export/download";
-import { useAiStatus } from "@/lib/hooks/use-ai-status";
+import { engineLine } from "@/lib/engine-labels";
+import { refreshStatus, useAiStatus } from "@/lib/hooks/use-ai-status";
 import { parseBackup, useAppStore, useHydrated, useStorageStatus } from "@/lib/store";
 import { AI_MODELS } from "@/lib/types";
 import { describeRestore, type RestoreSummary } from "./backup";
+import { engineOptions, localModelOptions } from "./engines";
+
+/** Where the AI runs: the user's Claude plan, a model on this computer, or an API key. */
+function EngineCard() {
+  const settings = useAppStore((s) => s.settings);
+  const ai = useAiStatus();
+  const [showKey, setShowKey] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const update = useAppStore.getState().updateSettings;
+
+  const local = ai.server?.local;
+  const serverKey = ai.server?.serverKey ?? false;
+  const options = local ? engineOptions(local, { apiKey: settings.apiKey, serverKey, localModel: settings.localModel }) : [];
+  const choice = local ? settings.engine : "api";
+  // What the choice comes down to right now, so the right controls show for "Automatic" too.
+  const inUse = choice === "auto" ? ai.engine : choice;
+  const modelOptions: Array<{ value: string; label: string; description: string }> = AI_MODELS.map((m) => ({ value: m.id, label: m.label, description: m.note }));
+  if (!modelOptions.some((m) => m.value === settings.model)) modelOptions.push({ value: settings.model, label: settings.model, description: "Custom model" });
+
+  const checkAgain = async () => {
+    setChecking(true);
+    const status = await refreshStatus();
+    setChecking(false);
+    if (!status) toast.error("Could not reach the app to check. Is it still running?");
+    else toast.success("Checked just now");
+  };
+
+  return (
+    <Card padding="lg" className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <h2 className="text-[1.0625rem] font-bold text-ink">What drafts for you</h2>
+          <p className="max-w-prose text-[0.8125rem] leading-relaxed text-ink-muted">
+            {local
+              ? "Reading postings, tailoring and the accuracy check all run through one AI engine. Choose where it runs."
+              : "Applicable drafts with Claude. Reading postings, tailoring and the accuracy check all run through it."}
+          </p>
+        </div>
+        {ai.ready === null ? null : (
+          <Badge tone={ai.ready ? "matched" : "attention"} dot>
+            {ai.ready ? engineLine(ai, settings.localModel) : "Not ready yet"}
+          </Badge>
+        )}
+      </div>
+
+      {local ? (
+        <>
+          <RadioCards
+            aria-label="AI engine"
+            value={choice}
+            onValueChange={(v) => update({ engine: v })}
+            options={options.map((o) => ({
+              value: o.value,
+              label: o.label,
+              description: o.description,
+              badge: (
+                <Badge tone={o.status.tone} size="sm" dot>
+                  {o.status.text}
+                </Badge>
+              ),
+            }))}
+          />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Button variant="secondary" size="sm" loading={checking} loadingText="Checking…" leadingIcon={<RefreshCw aria-hidden="true" />} onClick={checkAgain}>
+              Check again
+            </Button>
+            <p className="text-xs text-ink-faint">After you sign in to Claude Code, start Ollama or add a model.</p>
+          </div>
+        </>
+      ) : null}
+
+      {!local && serverKey && !settings.apiKey ? (
+        <Callout variant="success">This deployment has its own Claude key{ai.server?.accessCodeRequired ? ", protected by an access code" : ""}. You don’t need to add one.</Callout>
+      ) : null}
+      {ai.needsKey ? (
+        <Callout variant="warning" title="Add a Claude API key to start drafting">
+          Create one at console.anthropic.com → API keys, then paste it below. It is stored only in this browser and sent only with your own drafting requests.
+        </Callout>
+      ) : null}
+
+      {choice === "api" ? (
+        <Field label="Claude API key" optional={serverKey} hint="Starts with sk-ant-. Kept in this browser; never included in backups.">
+          <Input
+            type={showKey ? "text" : "password"}
+            value={settings.apiKey}
+            onChange={(e) => update({ apiKey: e.target.value.trim() })}
+            placeholder="sk-ant-…"
+            autoComplete="off"
+            spellCheck={false}
+            mono
+            leading={<KeyRound aria-hidden="true" className="size-4" />}
+            trailing={
+              settings.apiKey ? (
+                <button type="button" onClick={() => setShowKey((v) => !v)} className="text-xs font-bold text-ink underline decoration-ink-ghost underline-offset-4">
+                  {showKey ? "Hide" : "Show"}
+                </button>
+              ) : undefined
+            }
+          />
+        </Field>
+      ) : null}
+      {ai.server?.accessCodeRequired ? (
+        <Field label="Access code" hint="Given to you by whoever runs this deployment.">
+          <Input type="password" value={settings.accessCode} onChange={(e) => update({ accessCode: e.target.value.trim() })} autoComplete="off" />
+        </Field>
+      ) : null}
+
+      {inUse === "local" && local ? (
+        local.ollama.models.length ? (
+          <Field label="Local model" hint="Larger models write better and take longer. A full application takes several minutes on a laptop.">
+            <Select
+              value={settings.localModel && local.ollama.models.some((m) => m.name === settings.localModel) ? settings.localModel : "auto"}
+              onValueChange={(v) => update({ localModel: v === "auto" ? "" : v })}
+              options={localModelOptions(local.ollama.models, local.ollama.defaultModel)}
+            />
+          </Field>
+        ) : null
+      ) : (
+        <Field
+          label="Claude model"
+          hint={
+            inUse === "claude-plan"
+              ? "Opus is the best balance for CV writing. Larger models use up your plan’s limits faster."
+              : "Opus is the best balance for CV writing. If the model declines a request, Applicable retries on a fallback model automatically."
+          }
+        >
+          <Select value={settings.model} onValueChange={(v) => update({ model: v })} options={modelOptions} />
+        </Field>
+      )}
+    </Card>
+  );
+}
 
 export function SettingsPage() {
   const hydrated = useHydrated();
@@ -18,8 +151,6 @@ export function SettingsPage() {
   const customDesigns = useAppStore((s) => s.customDesigns);
   const counts = useAppStore((s) => s.applications.length);
   const storage = useStorageStatus();
-  const ai = useAiStatus();
-  const [showKey, setShowKey] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   /** A backup file that has been read and checked, waiting for the user to confirm the restore. */
   const [restore, setRestore] = useState<{ text: string; summary: RestoreSummary } | null>(null);
@@ -36,62 +167,11 @@ export function SettingsPage() {
     );
   }
 
-  const serverKey = ai.server?.serverKey ?? false;
-  const modelOptions: Array<{ value: string; label: string; description: string }> = AI_MODELS.map((m) => ({ value: m.id, label: m.label, description: m.note }));
-  if (!modelOptions.some((m) => m.value === settings.model)) modelOptions.push({ value: settings.model, label: settings.model, description: "Custom model" });
-
   return (
     <PageContainer size="md">
-      <PageHeader eyebrow="Settings" title="Settings" description="Your AI connection, drafting defaults and your data." />
+      <PageHeader title="Settings" description="What drafts for you, your drafting defaults and your data." />
       <div className="space-y-6">
-        <Card padding="lg" className="space-y-5">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-[1.0625rem] font-bold text-ink">AI connection</h2>
-              <p className="text-[0.8125rem] leading-relaxed text-ink-muted">Applicable drafts with Claude. Reading postings, tailoring and the accuracy audit all run through it.</p>
-            </div>
-            {ai.ready ? (
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-matched-soft px-2.5 py-1 text-xs font-bold text-matched-ink">
-                <CheckCircle2 aria-hidden="true" className="size-3.5" /> Connected
-              </span>
-            ) : null}
-          </div>
-          {serverKey && !settings.apiKey ? (
-            <Callout variant="success">This deployment has its own Claude key{ai.server?.accessCodeRequired ? ", protected by an access code" : ""}. You don’t need to add one.</Callout>
-          ) : null}
-          {ai.needsKey ? (
-            <Callout variant="warning" title="Add a Claude API key to start drafting">
-              Create one at console.anthropic.com → API keys, then paste it below. It is stored only in this browser and sent only with your own drafting requests.
-            </Callout>
-          ) : null}
-          <Field label="Claude API key" optional={serverKey} hint="Starts with sk-ant-. Kept in this browser; never included in backups.">
-            <Input
-              type={showKey ? "text" : "password"}
-              value={settings.apiKey}
-              onChange={(e) => update({ apiKey: e.target.value.trim() })}
-              placeholder="sk-ant-…"
-              autoComplete="off"
-              spellCheck={false}
-              mono
-              leading={<KeyRound aria-hidden="true" className="size-4" />}
-              trailing={
-                settings.apiKey ? (
-                  <button type="button" onClick={() => setShowKey((v) => !v)} className="text-xs font-bold text-accent-ink">
-                    {showKey ? "Hide" : "Show"}
-                  </button>
-                ) : undefined
-              }
-            />
-          </Field>
-          {ai.server?.accessCodeRequired ? (
-            <Field label="Access code" hint="Given to you by whoever runs this deployment.">
-              <Input type="password" value={settings.accessCode} onChange={(e) => update({ accessCode: e.target.value.trim() })} autoComplete="off" />
-            </Field>
-          ) : null}
-          <Field label="Model" hint="Opus is the best balance for CV writing. If the model declines a request, Applicable retries on a fallback model automatically.">
-            <Select value={settings.model} onValueChange={(v) => update({ model: v })} options={modelOptions} />
-          </Field>
-        </Card>
+        <EngineCard />
 
         <Card padding="lg" className="space-y-5">
           <div>

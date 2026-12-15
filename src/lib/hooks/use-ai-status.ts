@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api-client";
 import type { StatusResponse } from "@/lib/api-types";
 import { useAppStore, useHydrated } from "@/lib/store";
+import type { AiEngine, EngineChoice } from "@/lib/types";
 
 let cached: Promise<StatusResponse | null> | null = null;
 
@@ -19,6 +20,19 @@ export function loadStatus(): Promise<StatusResponse | null> {
   return cached;
 }
 
+const listeners = new Set<() => void>();
+
+/**
+ * Asks the server again and tells every page that shows the status. Used by
+ * Settings after the user signs in to Claude Code or starts Ollama.
+ */
+export function refreshStatus(): Promise<StatusResponse | null> {
+  cached = null;
+  const next = loadStatus();
+  void next.then(() => listeners.forEach((listener) => listener()));
+  return next;
+}
+
 export interface AiStatus {
   /** null while unknown (settings or server status still loading, or the status could not be fetched). */
   ready: boolean | null;
@@ -27,11 +41,26 @@ export interface AiStatus {
    * server asks for it on every request, whichever key is then used.
    */
   needsAccessCode: boolean;
-  /** No server key: the user must add their own. */
+  /** An API key is what is missing: there is none, and here or with this choice nothing else will do. */
   needsKey: boolean;
-  /** Whose key drafting uses: the user's own (Settings) or the app's; null when neither is known to be there. */
+  /** The engine chosen in Settings is not ready (signed out, not running, no model), or none is. */
+  needsEngine: boolean;
+  /** Whose key drafting uses: the user's own (Settings) or the app's; null when no key is used or known. */
   keySource: "user" | "server" | null;
+  /** The engine drafting uses right now; null when none is ready or it is not known. */
+  engine: AiEngine | null;
   server: StatusResponse | null;
+}
+
+export interface AiStatusInput {
+  hydrated: boolean;
+  apiKey: string;
+  accessCode: string;
+  server: StatusResponse | null | undefined;
+  /** The choice in Settings; "auto" when absent. */
+  engine?: EngineChoice;
+  /** The local model named in Settings; empty for the server's pick. */
+  localModel?: string;
 }
 
 /**
@@ -39,14 +68,37 @@ export interface AiStatus {
  * An unknown status is not read as "no key": drafting stays available and the
  * server answers with a clear error if it really has no key.
  */
-export function aiStatusFrom(input: { hydrated: boolean; apiKey: string; accessCode: string; server: StatusResponse | null | undefined }): AiStatus {
+export function aiStatusFrom(input: AiStatusInput): AiStatus {
   const { hydrated, apiKey, accessCode, server } = input;
-  if (!hydrated || server === undefined) return { ready: null, needsAccessCode: false, needsKey: false, keySource: null, server: null };
+  const unknown: AiStatus = { ready: null, needsAccessCode: false, needsKey: false, needsEngine: false, keySource: null, engine: null, server: null };
+  if (!hydrated || server === undefined) return unknown;
   const own = !!apiKey.trim();
-  if (server === null) return { ready: own ? true : null, needsAccessCode: false, needsKey: false, keySource: own ? "user" : null, server: null };
+  const asked = input.engine ?? "auto";
+  if (server === null) {
+    // Only the user's own key is known to be there.
+    const byKey = own && (asked === "auto" || asked === "api");
+    return { ...unknown, ready: byKey ? true : null, keySource: byKey ? "user" : null, engine: byKey ? "api" : null };
+  }
+  // This computer's engines are only offered by a server that is this computer.
+  const local = server.local;
+  const choice: EngineChoice = local ? asked : asked === "api" ? "api" : "auto";
+  const hasKey = own || server.serverKey;
+  const planReady = !!local?.claudePlan.signedIn;
+  const named = input.localModel?.trim();
+  const localReady = !!local?.ollama.running && (named ? local.ollama.models.some((m) => m.name === named) : local.ollama.models.length > 0);
+  const engine: AiEngine | null =
+    choice === "api"
+      ? hasKey ? "api" : null
+      : choice === "claude-plan"
+        ? planReady ? "claude-plan" : null
+        : choice === "local"
+          ? localReady ? "local" : null
+          : hasKey ? "api" : planReady ? "claude-plan" : localReady ? "local" : null;
   const needsAccessCode = server.accessCodeRequired && !accessCode.trim();
-  const needsKey = !own && !server.serverKey;
-  return { ready: !needsAccessCode && !needsKey, needsAccessCode, needsKey, keySource: own ? "user" : server.serverKey ? "server" : null, server };
+  const needsKey = engine === null && (choice === "api" || !local);
+  const needsEngine = engine === null && !needsKey;
+  const keySource = engine === "api" ? (own ? "user" : "server") : null;
+  return { ready: !needsAccessCode && engine !== null, needsAccessCode, needsKey, needsEngine, keySource, engine, server };
 }
 
 /**
@@ -56,10 +108,12 @@ export function aiStatusFrom(input: { hydrated: boolean; apiKey: string; accessC
  * code is missing, a key (the app's or the user's) is already there, so the
  * callout must not ask for one.
  */
-export function missingSetup(ai: Pick<AiStatus, "ready" | "needsKey" | "needsAccessCode">): "key" | "code" | "key-and-code" | null {
+export function missingSetup(ai: Pick<AiStatus, "ready" | "needsKey" | "needsAccessCode"> & Partial<Pick<AiStatus, "needsEngine">>): "key" | "code" | "key-and-code" | "engine" | null {
   if (ai.ready !== false) return null;
   if (ai.needsKey && ai.needsAccessCode) return "key-and-code";
-  return ai.needsAccessCode ? "code" : "key";
+  if (ai.needsAccessCode) return "code";
+  // On the user's own computer the answer is not necessarily a key: the Claude plan or a local model will do.
+  return ai.needsEngine ? "engine" : "key";
 }
 
 /** Whether drafting can run right now, from the server's status and the user's saved credentials. */
@@ -67,7 +121,17 @@ export function useAiStatus(): AiStatus {
   const hydrated = useHydrated();
   const apiKey = useAppStore((s) => s.settings.apiKey);
   const accessCode = useAppStore((s) => s.settings.accessCode);
+  const engine = useAppStore((s) => s.settings.engine);
+  const localModel = useAppStore((s) => s.settings.localModel);
   const [server, setServer] = useState<StatusResponse | null | undefined>(undefined);
+
+  useEffect(() => {
+    const onRefresh = () => void loadStatus().then((s) => s && setServer(s));
+    listeners.add(onRefresh);
+    return () => {
+      listeners.delete(onRefresh);
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -89,5 +153,5 @@ export function useAiStatus(): AiStatus {
     };
   }, [server]);
 
-  return aiStatusFrom({ hydrated, apiKey, accessCode, server });
+  return aiStatusFrom({ hydrated, apiKey, accessCode, server, engine, localModel });
 }

@@ -1,6 +1,5 @@
 /**
  * Applicable UI primitives. Import everything from "@/components/ui".
- * The living reference with every variant and state is at /dev/ui.
  */
 export { Badge, type BadgeProps } from "./badge";
 export { Button, buttonStyles, type ButtonProps, type ButtonSize, type ButtonStyleOptions, type ButtonVariant } from "./button";
@@ -56,6 +55,7 @@ export { PageHeader, type PageHeaderProps } from "./page-header";
 export { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger, type PopoverContentProps } from "./popover";
 export { Progress, type ProgressProps } from "./progress";
 export { RadioCards, type RadioCardOption, type RadioCardsProps } from "./radio-cards";
+export { RegisterMark, type RegisterMarkProps, type RegisterState } from "./register-mark";
 export { ScoreRing, type ScoreRingProps } from "./score-ring";
 export { SegmentedControl, type SegmentedControlProps, type SegmentedOption } from "./segmented-control";
 export { Select, type SelectOption, type SelectProps } from "./select";

@@ -90,7 +90,7 @@ export function ConfirmDialog({
               <span
                 aria-hidden="true"
                 className={cn(
-                  "flex size-10 shrink-0 items-center justify-center rounded-full border",
+                  "flex size-10 shrink-0 items-center justify-center rounded-card border",
                   danger ? "border-gap-line bg-gap-soft text-gap-ink" : "border-accent-line bg-accent-soft text-accent-ink",
                 )}
               >

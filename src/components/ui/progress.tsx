@@ -24,11 +24,11 @@ export function Progress({ value, label, tone = "accent", size = "sm", className
       value={bounded}
       max={100}
       aria-label={label}
-      className={cn("relative w-full overflow-hidden rounded-full bg-ink/8", SIZES[size], className)}
+      className={cn("relative w-full overflow-hidden rounded-[1px] bg-ink/10", SIZES[size], className)}
     >
       <ProgressPrimitive.Indicator
         className={cn(
-          "h-full rounded-full",
+          "h-full",
           TONE_FILL[tone],
           bounded === null ? "w-2/5 animate-progress-slide" : "transition-[width] duration-500 ease-soft",
         )}

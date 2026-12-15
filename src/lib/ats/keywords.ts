@@ -52,6 +52,30 @@ interface Draft {
   first: number;
 }
 
+/** Categories the model uses for products and technologies. */
+const NAME_CATEGORIES = new Set<KeywordCategory>(["tool", "hard_skill"]);
+
+/**
+ * A product name that opens a line of the posting: "React and TypeScript
+ * experience", "Snowflake experience preferred". The matcher reads a
+ * capitalised everyday word at the start of a sentence as that word, which is
+ * the careful reading of a CV. Here two things say otherwise: the model has
+ * classed the term as a product, and the posting writes it with its capital at
+ * the head of a line. Used for the posting only, never for a profile or a CV.
+ */
+function lineOpeningName(text: string, term: string, category: KeywordCategory): { count: number; first: number } | null {
+  if (!NAME_CATEGORIES.has(category) || !/^\p{Lu}[\p{L}\p{N}.+#-]*$/u.test(term)) return null;
+  const name = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const opening = new RegExp(`(?:^|\\n)[ \\t]*(?:[-•*·–—]|\\d+[.)])?[ \\t]*(${name})(?![\\p{L}\\p{N}])`, "gu");
+  let count = 0;
+  let first = -1;
+  for (const m of text.matchAll(opening)) {
+    count++;
+    if (first < 0) first = m.index + m[0].length - m[1].length;
+  }
+  return count ? { count, first } : null;
+}
+
 function locate(idx: TextIndex, raw: RawKeyword): Draft | null {
   const term = raw.term.replace(/\s+/g, " ").trim().replace(/^[-•*\s]+|[.,;:\s]+$/g, "");
   if (!term || term.length > 60) return null;
@@ -66,7 +90,11 @@ function locate(idx: TextIndex, raw: RawKeyword): Draft | null {
   let chosen = term;
   let rest = variants;
   let hit = findKeyword(idx, { term, variants, category });
-  if (hit.count === 0) return null;
+  if (hit.count === 0) {
+    const opening = lineOpeningName(idx.text, term, category);
+    if (!opening) return null;
+    return { term, variants, category, importance: raw.importance ?? "preferred", evidence: raw.evidence ?? "", count: opening.count, first: opening.first };
+  }
   if (hit.exactCount === 0) {
     // The posting uses another form: make the posting's own wording the term.
     for (const v of variants) {
@@ -114,8 +142,11 @@ export function finalizeKeywords(
     if (RANK[d.importance] > RANK[same.importance]) same.importance = d.importance;
     if (!same.evidence) same.evidence = d.evidence;
     const again = findKeyword(idx, { term: same.term, variants: same.variants, category: same.category });
-    same.count = again.count;
-    same.first = again.firstIndex;
+    // A name found only at the head of a line keeps the count it was found with.
+    if (again.count > 0) {
+      same.count = again.count;
+      same.first = again.firstIndex;
+    }
   }
 
   const titleIdx = opts.title ? indexText(opts.title) : null;

@@ -44,7 +44,7 @@ export function EmptyState({
         <span
           aria-hidden="true"
           className={cn(
-            "flex items-center justify-center rounded-2xl border",
+            "flex items-center justify-center rounded-card border",
             size === "sm" ? "size-11 [&_svg]:size-5" : "size-14 [&_svg]:size-6",
             TONE_SOFT[tone],
           )}

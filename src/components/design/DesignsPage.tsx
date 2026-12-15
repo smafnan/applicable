@@ -171,12 +171,12 @@ export function DesignsPage() {
 
   return (
     <PageContainer size="lg">
-      <PageHeader eyebrow="Designs" title="Make it look like you" description="Ten ready-made designs, all adjustable — or hand over a CV you like the look of and Applicable will recreate its design for your own content." />
+      <PageHeader title="Make it look like you" description="Ten ready-made designs, all adjustable — or hand over a CV you like the look of and Applicable will recreate its design for your own content." />
 
       <div className="space-y-10">
         <Card padding="lg" className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:items-center">
           <div className="space-y-3">
-            <span className="grid size-11 place-items-center rounded-full bg-ai-soft text-ai-ink">
+            <span className="grid size-11 place-items-center rounded-card bg-ai-soft text-ai-ink">
               <WandSparkles aria-hidden="true" className="size-5" />
             </span>
             <h2 className="text-display text-[1.5rem] leading-tight text-ink">Recreate a design from a sample</h2>
@@ -188,7 +188,7 @@ export function DesignsPage() {
             {missingSetup(ai) === "code" ? (
               <Callout variant="warning">Enter your access code in Settings to analyse a sample.</Callout>
             ) : ai.ready === false ? (
-              <Callout variant="warning">Connect Claude in Settings to analyse a sample.</Callout>
+              <Callout variant="warning">{ai.needsEngine ? "Choose an AI engine in Settings to analyse a sample." : "Connect Claude in Settings to analyse a sample."}</Callout>
             ) : null}
             <FileDrop
               value={file}

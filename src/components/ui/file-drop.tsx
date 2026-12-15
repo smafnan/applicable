@@ -182,13 +182,13 @@ export function FileDrop({
         {input}
         <div
           className={cn(
-            "flex items-center gap-3 rounded-2xl border bg-surface p-3 shadow-hairline transition-colors",
+            "flex items-center gap-3 rounded-card border bg-surface p-3 shadow-hairline transition-colors",
             dragging ? "border-accent-600 bg-accent-50" : shownError ? "border-gap-line" : "border-line-strong",
           )}
         >
           <span
             aria-hidden="true"
-            className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-accent-line bg-accent-soft text-accent-ink"
+            className="flex size-11 shrink-0 items-center justify-center rounded-control border border-accent-line bg-accent-soft text-accent-ink"
           >
             {busy ? <Spinner size="md" /> : <FileText className="size-5" />}
           </span>
@@ -241,7 +241,7 @@ export function FileDrop({
         <span
           aria-hidden="true"
           className={cn(
-            "flex items-center justify-center rounded-2xl border transition-transform duration-200 ease-soft group-hover:-translate-y-0.5",
+            "flex items-center justify-center rounded-card border transition-transform duration-200 ease-soft group-hover:-translate-y-0.5",
             compact ? "size-10 [&_svg]:size-5" : "size-12 [&_svg]:size-6",
             dragging ? "border-accent-300 bg-surface text-accent-600" : "border-line bg-surface text-ink-muted shadow-card",
           )}

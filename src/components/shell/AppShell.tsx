@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
-import { FileText, LayoutDashboard, Palette, Plus, Settings2, UserRound, WifiOff } from "lucide-react";
+import { LayoutDashboard, Palette, Plus, Settings2, UserRound, WifiOff } from "lucide-react";
 import { Toaster, TooltipProvider } from "@/components/ui";
 import { configureApiClient } from "@/lib/api-client";
+import { engineLine } from "@/lib/engine-labels";
 import { useAiStatus } from "@/lib/hooks/use-ai-status";
 import { isProfileUsable } from "@/lib/resume";
 import { useAppStore, useHydrated, useStorageStatus } from "@/lib/store";
@@ -13,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 configureApiClient(() => {
   const s = useAppStore.getState().settings;
-  return { apiKey: s.apiKey, accessCode: s.accessCode, model: s.model };
+  return { apiKey: s.apiKey, accessCode: s.accessCode, model: s.model, engine: s.engine, localModel: s.localModel };
 });
 
 const NAV = [
@@ -23,26 +24,42 @@ const NAV = [
   { href: "/settings", label: "Settings", short: "Settings", icon: Settings2 },
 ] as const;
 
+/**
+ * The colour language of the whole app, printed like the control strip at the
+ * edge of a proof sheet. Every screen uses these colours for these meanings.
+ */
+const COLOUR_KEY = [
+  { swatch: "bg-ask", label: "The job asks" },
+  { swatch: "bg-you", label: "Yours" },
+  { swatch: "bg-matched", label: "Match" },
+  { swatch: "bg-close", label: "Close match" },
+  { swatch: "bg-ai", label: "AI-written" },
+  { swatch: "bg-attention", label: "Check this" },
+  { swatch: "bg-gap", label: "Gap" },
+] as const;
+
 function isActive(pathname: string | null, href: string): boolean {
   if (!pathname) return false;
   if (href === "/") return pathname === "/" || pathname.startsWith("/applications");
   return pathname === href || pathname.startsWith(href + "/");
 }
 
+/** The mark: the posting's plate and yours, overprinted. */
 function Logo() {
   return (
     <Link href="/" className="flex items-center gap-2.5 rounded-control px-1 py-1" aria-label="Applicable — home">
-      <span className="grid size-9 place-items-center rounded-[0.7rem] bg-ink text-surface shadow-card">
-        <FileText aria-hidden="true" className="size-[1.125rem]" />
+      <span aria-hidden="true" className="relative isolate block size-7 shrink-0">
+        <span className="absolute top-0 left-0 size-[1.125rem] rounded-[1px] bg-ask" />
+        <span className="absolute right-0 bottom-0 size-[1.125rem] rounded-[1px] bg-you mix-blend-multiply" />
       </span>
-      <span className="text-display text-[1.375rem] leading-none text-ink">Applicable</span>
+      <span className="text-[1.3125rem] leading-none font-[760] tracking-[-0.04em] text-ink">Applicable</span>
     </Link>
   );
 }
 
 function SideNav({ pathname }: { pathname: string | null }) {
   return (
-    <nav aria-label="Main" className="flex flex-col gap-1">
+    <nav aria-label="Main" className="flex flex-col gap-0.5">
       {NAV.map((item) => {
         const active = isActive(pathname, item.href);
         return (
@@ -51,11 +68,11 @@ function SideNav({ pathname }: { pathname: string | null }) {
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex h-10 items-center gap-3 rounded-control px-3 text-sm font-semibold transition-colors",
-              active ? "bg-surface text-ink shadow-card" : "text-ink-muted hover:bg-ink/5 hover:text-ink",
+              "flex h-10 items-center gap-3 rounded-control px-3 text-sm transition-colors duration-150",
+              active ? "bg-surface font-bold text-ink shadow-card" : "font-medium text-ink-muted hover:bg-ink/6 hover:text-ink",
             )}
           >
-            <item.icon aria-hidden="true" className={cn("size-[1.125rem]", active && "text-accent")} />
+            <item.icon aria-hidden="true" className="size-[1.125rem]" strokeWidth={active ? 2.25 : 1.75} />
             {item.label}
           </Link>
         );
@@ -75,11 +92,11 @@ function BottomNav({ pathname }: { pathname: string | null }) {
         href={item.href}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[0.6875rem] font-semibold",
-          active ? "text-accent-ink" : "text-ink-muted",
+          "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[0.6875rem]",
+          active ? "font-bold text-ink" : "font-medium text-ink-muted",
         )}
       >
-        <item.icon aria-hidden="true" className="size-5" />
+        <item.icon aria-hidden="true" className="size-5" strokeWidth={active ? 2.25 : 1.75} />
         {item.short}
       </Link>
     );
@@ -87,14 +104,14 @@ function BottomNav({ pathname }: { pathname: string | null }) {
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-40 flex items-stretch border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden print:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 flex items-stretch border-t border-line-strong bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden"
     >
       {left.map(tab)}
       <div className="flex flex-1 items-center justify-center">
         <Link
           href="/new"
           aria-label="New application"
-          className="grid size-12 -translate-y-3 place-items-center rounded-full bg-accent text-white shadow-raised ring-4 ring-canvas"
+          className="grid size-12 -translate-y-3 place-items-center rounded-control bg-accent text-white shadow-raised ring-4 ring-canvas"
         >
           <Plus aria-hidden="true" className="size-6" />
         </Link>
@@ -114,20 +131,48 @@ function BottomNavWithPath() {
 function SetupStatus() {
   const hydrated = useHydrated();
   const profile = useAppStore((s) => s.profile);
+  const localModel = useAppStore((s) => s.settings.localModel);
   const ai = useAiStatus();
   if (!hydrated) return null;
+  const profileReady = isProfileUsable(profile);
   const rows = [
-    { ok: isProfileUsable(profile), label: isProfileUsable(profile) ? "Profile ready" : "Add your CV", href: "/profile" },
-    { ok: ai.ready !== false, label: ai.ready === false ? "Connect Claude" : "AI connected", href: "/settings" },
+    { ok: profileReady, label: profileReady ? "Profile ready" : "Add your CV", href: "/profile" },
+    { ok: ai.ready !== false, label: engineLine(ai, localModel), href: "/settings" },
   ];
   return (
-    <div className="space-y-1.5 rounded-card border border-line bg-surface-soft p-3">
+    <ul className="space-y-0.5">
       {rows.map((row) => (
-        <Link key={row.href} href={row.href} className="flex items-center gap-2.5 rounded-md px-1 py-1 text-[0.8125rem] font-semibold text-ink-soft hover:text-ink">
-          <span className={cn("size-2 rounded-full", row.ok ? "bg-matched" : "bg-attention animate-pulse")} aria-hidden="true" />
-          {row.label}
-        </Link>
+        <li key={row.href}>
+          <Link
+            href={row.href}
+            className="flex min-h-8 items-center gap-2.5 rounded-control px-2 text-[0.8125rem] font-semibold text-ink-soft transition-colors duration-150 hover:bg-ink/6 hover:text-ink"
+          >
+            <span className={cn("size-2 shrink-0 rounded-[1px]", row.ok ? "bg-matched" : "bg-attention")} aria-hidden="true" />
+            <span className="truncate">{row.label}</span>
+          </Link>
+        </li>
       ))}
+    </ul>
+  );
+}
+
+function ColourKey() {
+  return (
+    <div>
+      <div aria-hidden="true" className="flex h-2 overflow-hidden rounded-[1px]">
+        {COLOUR_KEY.map((entry) => (
+          <span key={entry.label} className={cn("flex-1", entry.swatch)} />
+        ))}
+      </div>
+      <p className="mt-2.5 text-[0.6875rem] font-bold text-ink-soft">How to read the colours</p>
+      <ul className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1">
+        {COLOUR_KEY.map((entry) => (
+          <li key={entry.label} className="flex items-center gap-1.5 text-[0.6875rem] leading-tight font-medium text-ink-muted">
+            <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-[1px]", entry.swatch)} />
+            {entry.label}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -149,11 +194,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <TooltipProvider>
       <div className="min-h-dvh bg-canvas text-ink">
-        <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col gap-6 border-r border-line bg-canvas-deep/55 px-4 py-5 lg:flex print:hidden">
+        <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col gap-6 overflow-y-auto border-r border-line-strong/70 bg-canvas px-4 py-5 scrollbar-quiet lg:flex print:hidden">
           <Logo />
           <Link
             href="/new"
-            className="flex h-11 items-center justify-center gap-2 rounded-control bg-accent text-sm font-bold text-white shadow-card transition-colors hover:bg-accent-700"
+            className="flex h-11 shrink-0 items-center justify-center gap-2 rounded-control bg-accent text-sm font-bold text-white shadow-card transition-colors duration-150 hover:bg-accent-700"
           >
             <Plus aria-hidden="true" className="size-[1.125rem]" />
             New application
@@ -161,16 +206,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Suspense fallback={<SideNav pathname={null} />}>
             <SideNavWithPath />
           </Suspense>
-          <div className="mt-auto space-y-3">
+          <div className="mt-auto space-y-5">
             <SetupStatus />
-            <p className="px-1 text-[0.6875rem] leading-relaxed text-ink-faint">
-              Your CV and applications are stored in this browser only.
-            </p>
+            <ColourKey />
+            <p className="text-[0.6875rem] leading-relaxed text-ink-faint">Your CV and applications are stored in this browser only.</p>
           </div>
         </aside>
 
         <div className="flex min-h-dvh flex-col lg:pl-60">
-          <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-canvas/90 px-4 backdrop-blur lg:hidden print:hidden">
+          <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line-strong/70 bg-canvas px-4 lg:hidden print:hidden">
             <Logo />
           </header>
           <StorageBanner />

@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, Check, ChevronDown, CircleAlert, Plus, ShieldCheck, Sparkles, X } from "lucide-react";
-import { Button, Callout, Progress, ScoreRing, Tooltip, scoreLabel, scoreTone, toast } from "@/components/ui";
+import { AlertTriangle, Check, ChevronDown, CircleAlert, Plus, ShieldCheck, X } from "lucide-react";
+import { Button, Callout, Progress, RegisterMark, ScoreRing, Tooltip, scoreLabel, scoreTone, toast, type RegisterState } from "@/components/ui";
 import type { AtsCategory, AtsCheck, AtsReport, IntegrityFlag, JobKeyword, KeywordCoverage, KeywordMatch } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -27,24 +27,20 @@ function Section({ title, aside, children }: { title: string; aside?: React.Reac
   );
 }
 
-function KeywordPill({ kw, tone, title, onClick, icon }: { kw: KeywordCoverage; tone: "matched" | "close" | "attention" | "gap"; title: string; onClick?: () => void; icon?: React.ReactNode }) {
-  const tones = {
-    matched: "border-matched-line bg-matched-soft text-matched-ink",
-    close: "border-close-line bg-close-soft text-close-ink",
-    attention: "border-attention-line bg-attention-soft text-attention-ink",
-    gap: "border-gap-line bg-gap-soft text-gap-ink",
-  } as const;
+/** A keyword from the posting, with a register mark saying how it relates to the CV. Must-haves are set bold. */
+function KeywordPill({ kw, state, title, onClick, icon }: { kw: KeywordCoverage; state: RegisterState; title: string; onClick?: () => void; icon?: React.ReactNode }) {
+  const must = kw.importance === "must";
   const className = cn(
-    "inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-semibold",
-    tones[tone],
-    kw.importance === "must" && "ring-1 ring-current/25",
-    onClick && "transition-transform hover:-translate-y-px",
+    "inline-flex min-h-7 items-center gap-1.5 rounded-[3px] border bg-surface px-2 text-xs text-ink",
+    must ? "border-line-strong font-bold" : "border-line font-medium",
+    onClick && "transition-colors duration-150 hover:border-ink hover:bg-surface-soft pointer-coarse:min-h-9",
   );
   const body = (
     <>
-      {kw.importance === "must" ? <span aria-label="Must-have" className="size-1.5 rounded-full bg-current" /> : null}
+      <RegisterMark state={state} />
       {kw.term}
-      {kw.count > 1 ? <span className="opacity-70">×{kw.count}</span> : null}
+      {must ? <span className="sr-only"> (must-have)</span> : null}
+      {kw.count > 1 ? <span className="text-data font-medium text-ink-faint">×{kw.count}</span> : null}
       {icon}
     </>
   );
@@ -67,13 +63,13 @@ function CheckRow({ check }: { check: AtsCheck }) {
     <li className="flex items-start gap-2.5 py-2">
       <span
         className={cn(
-          "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full",
+          "mt-0.5 grid size-5 shrink-0 place-items-center rounded-[2px]",
           check.status === "pass" && "bg-matched-soft text-matched-ink",
           check.status === "warn" && "bg-attention-soft text-attention-ink",
           check.status === "fail" && "bg-gap-soft text-gap-ink",
         )}
       >
-        <Icon aria-hidden="true" className="size-3" strokeWidth={3} />
+        <Icon aria-hidden="true" className="size-3" />
       </span>
       <div className="min-w-0">
         <p className="text-[0.8125rem] font-semibold text-ink">{check.label}</p>
@@ -112,18 +108,18 @@ export function ScorePanel({ report, baseline, keywords, matches, flags, onDismi
   return (
     <div className="space-y-8">
       <div className="flex items-center gap-5 rounded-card border border-line bg-surface p-5 shadow-card">
-        <ScoreRing value={report.score} size={104} strokeWidth={9} label="ATS match score" />
+        <ScoreRing value={report.score} size={104} label="ATS match score" />
         <div className="min-w-0 space-y-1.5">
           <p className="text-display text-[1.5rem] leading-tight text-ink">{scoreLabel(report.score)}</p>
           {delta !== null && baseline !== null ? (
             <p className="text-[0.8125rem] text-ink-muted">
               Your untailored CV scored <strong className="font-bold text-ink-soft">{baseline}</strong>
               {delta > 0 ? (
-                <span className="ml-1.5 rounded-full bg-matched-soft px-2 py-0.5 text-xs font-bold text-matched-ink">+{delta}</span>
+                <span className="text-data ml-1.5 rounded-[3px] bg-matched-soft px-1.5 py-0.5 text-xs font-bold text-matched-ink">+{delta}</span>
               ) : null}
             </p>
           ) : null}
-          <p className="text-xs leading-relaxed text-ink-faint">
+          <p className="text-data text-xs leading-relaxed text-ink-faint">
             Must-haves {s.mustCovered}/{s.mustTotal} · Preferred {s.preferredCovered}/{s.preferredTotal} · {s.wordCount} words
           </p>
         </div>
@@ -132,15 +128,15 @@ export function ScorePanel({ report, baseline, keywords, matches, flags, onDismi
       {flags.length ? (
         <Section title="Accuracy check" aside={`${flags.length} to review`}>
           <p className="text-xs leading-relaxed text-ink-muted">
-            Every claim is compared with your profile. Check these before you send — fix the text, or dismiss a flag if it is true.
+            Every claim is compared with your profile. Check these before you send: fix the text, or dismiss a flag if it is true.
           </p>
           <ul className="space-y-2">
             {flags.map((flag) => (
-              <li key={flag.id} className={cn("rounded-card border p-3", flag.severity === "high" ? "border-gap-line bg-gap-soft/60" : "border-attention-line bg-attention-soft/60")}>
+              <li key={flag.id} className={cn("rounded-card border p-3", flag.severity === "high" ? "border-gap-line bg-gap-soft" : "border-attention-line bg-attention-soft")}>
                 <div className="flex items-start gap-2.5">
                   <CircleAlert aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0", flag.severity === "high" ? "text-gap-ink" : "text-attention-ink")} />
                   <div className="min-w-0 flex-1 space-y-1">
-                    <p className="text-[0.6875rem] font-bold tracking-wide text-ink-muted uppercase">{flag.location}</p>
+                    <p className="text-xs font-bold text-ink-muted">{flag.location}</p>
                     {flag.text ? <p className="text-[0.8125rem] font-medium text-ink">“{flag.text}”</p> : null}
                     <p className="text-xs leading-relaxed text-ink-soft">{flag.reason}</p>
                     {flag.suggestion ? <p className="text-xs leading-relaxed text-ink-muted">{flag.suggestion}</p> : null}
@@ -167,7 +163,7 @@ export function ScorePanel({ report, baseline, keywords, matches, flags, onDismi
                 <Tooltip content={CATEGORY_LABEL[cat].hint}>
                   <span className="cursor-help text-[0.8125rem] font-semibold text-ink-soft underline decoration-line-strong decoration-dotted underline-offset-4">{CATEGORY_LABEL[cat].label}</span>
                 </Tooltip>
-                <span className="text-xs font-bold tabular-nums text-ink">{report.breakdown[cat]}</span>
+                <span className="text-data text-xs font-bold text-ink">{report.breakdown[cat]}</span>
               </div>
               <Progress value={report.breakdown[cat]} label={CATEGORY_LABEL[cat].label} tone={scoreTone(report.breakdown[cat])} size="sm" />
             </div>
@@ -177,18 +173,15 @@ export function ScorePanel({ report, baseline, keywords, matches, flags, onDismi
 
       <Section title="Keywords" aside={`${found.length} of ${report.coverage.length} in your CV`}>
         {usable.length ? (
-          <div className="space-y-2 rounded-card border border-attention-line bg-attention-soft/50 p-3">
-            <p className="flex items-center gap-1.5 text-xs font-bold text-attention-ink">
-              <Sparkles aria-hidden="true" className="size-3.5" />
-              You have these — they’re not in the CV yet
-            </p>
+          <div className="space-y-2 rounded-card border border-you-line bg-you-soft p-3">
+            <p className="text-xs font-bold text-ink">Yours, but not in this CV yet</p>
             <div className="flex flex-wrap gap-1.5">
               {usable.map((k) => (
                 <KeywordPill
                   key={k.keywordId}
                   kw={k}
-                  tone="attention"
-                  title={`${IMPORTANCE_LABEL[k.importance]} · tap to add to your skills, or work it into a bullet with the ✦ button`}
+                  state="usable"
+                  title={`${IMPORTANCE_LABEL[k.importance]} · add it to your skills here, or work it into a bullet with the rewrite button`}
                   icon={<Plus aria-hidden="true" className="size-3" />}
                   onClick={() => {
                     onAddSkill(k.term);
@@ -200,15 +193,15 @@ export function ScorePanel({ report, baseline, keywords, matches, flags, onDismi
           </div>
         ) : null}
         {gaps.length ? (
-          <div className="space-y-2 rounded-card border border-gap-line bg-gap-soft/50 p-3">
-            <p className="text-xs font-bold text-gap-ink">Gaps — the posting asks for these and your profile doesn’t show them</p>
+          <div className="space-y-2 rounded-card border border-gap-line bg-gap-soft p-3">
+            <p className="text-xs font-bold text-gap-ink">Gaps: the posting asks for these and your profile doesn’t show them</p>
             <div className="flex flex-wrap gap-1.5">
               {gaps.map((k) => (
                 <KeywordPill
                   key={k.keywordId}
                   kw={k}
-                  tone="gap"
-                  title={`${IMPORTANCE_LABEL[k.importance]} · tap if you genuinely have this`}
+                  state="gap"
+                  title={`${IMPORTANCE_LABEL[k.importance]} · choose it if you really have this`}
                   onClick={() => {
                     const kw = byId.get(k.keywordId);
                     if (kw) onConfirmSkill(kw);
@@ -216,7 +209,7 @@ export function ScorePanel({ report, baseline, keywords, matches, flags, onDismi
                 />
               ))}
             </div>
-            <p className="text-xs leading-relaxed text-ink-muted">We never add a skill you haven’t claimed. Tap one you really have to confirm it and unlock it for this CV.</p>
+            <p className="text-xs leading-relaxed text-ink-muted">Applicable never adds a skill you haven’t claimed. Choose one you really have to confirm it for this CV.</p>
           </div>
         ) : null}
         <div className="flex flex-wrap gap-1.5">
@@ -224,15 +217,15 @@ export function ScorePanel({ report, baseline, keywords, matches, flags, onDismi
             <KeywordPill
               key={k.keywordId}
               kw={k}
-              tone={k.matchType === "exact" ? "matched" : "close"}
-              title={`${IMPORTANCE_LABEL[k.importance]} · ${k.matchType === "exact" ? "exact wording" : "close variant — the exact wording scores slightly higher"} · in ${k.zones.join(", ")}`}
+              state={k.matchType === "exact" ? "exact" : "close"}
+              title={`${IMPORTANCE_LABEL[k.importance]} · ${k.matchType === "exact" ? "exact wording" : "close variant; the exact wording scores slightly higher"} · in ${k.zones.join(", ")}`}
             />
           ))}
         </div>
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.6875rem] font-semibold text-ink-faint">
-          <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-matched" /> Exact wording</span>
-          <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-close" /> Close variant</span>
-          <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-ink-muted" /> Must-have</span>
+          <span className="inline-flex items-center gap-1.5"><RegisterMark state="exact" /> Exact wording</span>
+          <span className="inline-flex items-center gap-1.5"><RegisterMark state="close" /> Close variant</span>
+          <span className="inline-flex items-center gap-1.5"><strong className="font-bold text-ink">Bold</strong> Must-have</span>
         </p>
       </Section>
 
@@ -241,7 +234,7 @@ export function ScorePanel({ report, baseline, keywords, matches, flags, onDismi
           <ul className="space-y-2">
             {report.suggestions.map((sug, i) => (
               <li key={i} className="flex items-start gap-2.5 text-[0.8125rem] leading-relaxed text-ink-soft">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                <span className="mt-[0.4375rem] size-1.5 shrink-0 rounded-[1px] bg-ink" aria-hidden="true" />
                 {sug}
               </li>
             ))}
@@ -257,7 +250,7 @@ export function ScorePanel({ report, baseline, keywords, matches, flags, onDismi
           {showPassed ? passed.map((c) => <CheckRow key={c.id} check={c} />) : null}
         </ul>
         {passed.length ? (
-          <button type="button" onClick={() => setShowPassed((v) => !v)} className="inline-flex items-center gap-1 text-xs font-bold text-accent-ink">
+          <button type="button" onClick={() => setShowPassed((v) => !v)} className="inline-flex min-h-8 items-center gap-1 text-xs font-bold text-ink underline decoration-ink-ghost underline-offset-4 hover:decoration-ink">
             <ChevronDown aria-hidden="true" className={cn("size-3.5 transition-transform", showPassed && "rotate-180")} />
             {showPassed ? "Hide passed checks" : `Show ${passed.length} passed checks`}
           </button>

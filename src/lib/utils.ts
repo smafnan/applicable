@@ -3,7 +3,16 @@
  * Pure functions only — safe on the server and in tests.
  */
 import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
+
+/**
+ * The app's own type utilities (globals.css) start with `text-`, which
+ * tailwind-merge would otherwise read as a text colour and drop as soon as a
+ * real colour such as `text-ink` follows. Naming them keeps them.
+ */
+const twMerge = extendTailwindMerge<"type-style">({
+  extend: { classGroups: { "type-style": ["text-display", "text-numeral", "text-eyebrow", "text-data"] } },
+});
 
 /** Merge class names; later Tailwind utilities override earlier ones. */
 export function cn(...inputs: ClassValue[]): string {

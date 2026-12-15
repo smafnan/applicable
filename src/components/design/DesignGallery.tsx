@@ -48,15 +48,15 @@ export function DesignGallery({ designs, selectedId, onSelect, renderDoc, thumbW
               aria-pressed={selected}
               aria-label={`${design.name} design`}
               className={cn(
-                "relative rounded-[0.5rem] outline-offset-4 transition-transform hover:-translate-y-0.5",
+                "relative rounded-[2px] outline-offset-4 transition-transform hover:-translate-y-0.5",
                 selected ? "ring-[3px] ring-accent ring-offset-2 ring-offset-canvas" : "ring-1 ring-line",
               )}
             >
-              <PageThumbnail design={design} width={thumbWidth} className="overflow-hidden rounded-[0.5rem]">
+              <PageThumbnail design={design} width={thumbWidth} className="overflow-hidden rounded-[2px]">
                 {renderDoc(design)}
               </PageThumbnail>
               {selected ? (
-                <span className="absolute -top-2 -right-2 grid size-6 place-items-center rounded-full bg-accent text-white shadow-card">
+                <span className="absolute -top-2 -right-2 grid size-6 place-items-center rounded-[2px] bg-accent text-white shadow-card">
                   <Check aria-hidden="true" className="size-3.5" strokeWidth={3} />
                 </span>
               ) : null}

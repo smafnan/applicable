@@ -25,7 +25,7 @@ export function TabsList({ variant = "underline", fill = false, className, ...pr
         "group/tabs scrollbar-quiet flex max-w-full shrink-0 overflow-x-auto",
         variant === "underline"
           ? "gap-5 shadow-[inset_0_-1px_0_var(--color-line)]"
-          : "gap-1 self-start rounded-[0.875rem] border border-line bg-surface-sunken p-1 data-fill:self-stretch",
+          : "gap-1 self-start rounded-card border border-line bg-surface-sunken p-1 data-fill:self-stretch",
         className,
       )}
       {...props}
@@ -44,7 +44,7 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
         "group-data-[variant=underline]/tabs:h-11 group-data-[variant=underline]/tabs:border-b-2 group-data-[variant=underline]/tabs:border-transparent group-data-[variant=underline]/tabs:px-0.5 group-data-[variant=underline]/tabs:text-sm",
         "group-data-[variant=underline]/tabs:rounded-t-md group-data-[variant=underline]/tabs:data-[state=active]:border-accent-600 group-data-[variant=underline]/tabs:data-[state=active]:text-ink",
         // pill
-        "group-data-[variant=pill]/tabs:h-8 group-data-[variant=pill]/tabs:rounded-[0.625rem] group-data-[variant=pill]/tabs:px-3 group-data-[variant=pill]/tabs:text-[0.8125rem] pointer-coarse:group-data-[variant=pill]/tabs:h-10",
+        "group-data-[variant=pill]/tabs:h-8 group-data-[variant=pill]/tabs:rounded-control group-data-[variant=pill]/tabs:px-3 group-data-[variant=pill]/tabs:text-[0.8125rem] pointer-coarse:group-data-[variant=pill]/tabs:h-10",
         "group-data-[variant=pill]/tabs:data-[state=active]:bg-surface group-data-[variant=pill]/tabs:data-[state=active]:text-ink group-data-[variant=pill]/tabs:data-[state=active]:shadow-card",
         className,
       )}

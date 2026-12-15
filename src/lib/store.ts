@@ -76,7 +76,7 @@ export interface AppState extends AppData {
   updateSettings(patch: Partial<Settings>): void;
   /** JSON backup of everything except the credentials (API key and access code). */
   exportData(): string;
-  /** Replaces all data with a backup. Credentials saved in this browser are kept. */
+  /** Replaces all data with a backup. Credentials saved in this browser, and its choice of AI engine, are kept. */
   importData(json: string): { ok: true } | { ok: false; error: string };
   /** Wipes the state and the persisted copy immediately. */
   clearAll(): void;
@@ -336,14 +336,18 @@ export interface BackupFile {
   data: AppData;
 }
 
-/** Serialises a backup. Credentials (API key, access code) are never written to the file. */
+/**
+ * Serialises a backup. Credentials (API key, access code) are never written
+ * to the file, and neither is the choice of AI engine, which depends on what
+ * the computer has (Claude Code, a local model), not on the data.
+ */
 export function serializeBackup(data: AppData, exportedAt: string = new Date().toISOString()): string {
   const backup: BackupFile = {
     app: BACKUP_APP,
     kind: "backup",
     version: STORE_VERSION,
     exportedAt,
-    data: { ...selectData(data), settings: { ...data.settings, apiKey: "", accessCode: "" } },
+    data: { ...selectData(data), settings: { ...data.settings, apiKey: "", accessCode: "", engine: "auto", localModel: "" } },
   };
   return JSON.stringify(backup, null, 2);
 }
@@ -768,8 +772,8 @@ export function createAppStore(options: AppStoreOptions): AppStore {
     importData: (json) => {
       const parsed = parseBackup(json);
       if (!parsed.ok) return parsed;
-      const { apiKey, accessCode } = get().settings;
-      set({ ...parsed.data, settings: { ...parsed.data.settings, apiKey, accessCode } });
+      const { apiKey, accessCode, engine, localModel } = get().settings;
+      set({ ...parsed.data, settings: { ...parsed.data.settings, apiKey, accessCode, engine, localModel } });
       return { ok: true };
     },
 
