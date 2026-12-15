@@ -1,4 +1,4 @@
-import type { LocalEnginesStatus, LocalModelInfo, PlanUsage } from "@/lib/api-types";
+import type { GptModelInfo, LocalEnginesStatus, LocalModelInfo, PlanUsage } from "@/lib/api-types";
 import type { EngineChoice } from "@/lib/types";
 
 /** The local model suggested to someone who has none yet (see docs/local-models.md). */
@@ -48,7 +48,7 @@ export function planOption(plan: LocalEnginesStatus["claudePlan"]): EngineOption
       ...base,
       ready: false,
       status: { text: "Signed out", tone: "attention" },
-      description: "Claude Code is installed but signed out. Open a terminal, run “claude” and sign in with your Claude account, then check again.",
+      description: "Claude Code is installed but signed out. Choose “Sign in with Claude” below and finish in the window that opens.",
     };
   }
   const name = plan.plan ? `${capitalised(plan.plan)} plan` : "Claude plan";
@@ -58,6 +58,41 @@ export function planOption(plan: LocalEnginesStatus["claudePlan"]): EngineOption
     ready: true,
     status: { text: "Ready", tone: "matched" },
     description: `Signed in on this computer (${name}). No API key needed. Drafting counts toward your plan’s usage limits.${usage ? ` ${usage}` : ""}`,
+  };
+}
+
+export function chatgptOption(plan: LocalEnginesStatus["chatgptPlan"], chosenModel: string): EngineOption {
+  const base = { value: "chatgpt-plan" as const, label: "Your ChatGPT plan" };
+  if (!plan.installed) {
+    return {
+      ...base,
+      ready: false,
+      status: { text: "Not installed", tone: "neutral" },
+      description: "Uses OpenAI’s Codex app on this computer, signed in with your ChatGPT account. Install it with “npm install -g @openai/codex”, then check again.",
+    };
+  }
+  if (!plan.signedIn) {
+    return {
+      ...base,
+      ready: false,
+      status: { text: "Signed out", tone: "attention" },
+      description: "Codex is installed but not signed in with ChatGPT. Choose “Sign in with ChatGPT” below and finish in the window that opens.",
+    };
+  }
+  const named = chosenModel.trim();
+  if (named && !plan.models.some((m) => m.id === named)) {
+    return {
+      ...base,
+      ready: false,
+      status: { text: "Model missing", tone: "attention" },
+      description: `Your plan no longer offers the model you chose, ${named}. Pick another one below.`,
+    };
+  }
+  return {
+    ...base,
+    ready: true,
+    status: { text: "Ready", tone: "matched" },
+    description: "Signed in on this computer with ChatGPT. No API key needed. Drafting counts toward your plan’s usage limits.",
   };
 }
 
@@ -114,17 +149,26 @@ export function autoOption(options: readonly EngineOption[]): EngineOption {
     label: "Automatic",
     ready: !!first,
     status: first ? { text: `Picks: ${first.label.replace(/^(Your|A) /, "").replace(/^\w/, (c) => c.toUpperCase())}`, tone: "matched" } : { text: "Nothing ready yet", tone: "attention" },
-    description: "Uses the first one that is ready: an API key, then your Claude plan, then a model on this computer.",
+    description: "Uses the first one that is ready: an API key, then your Claude plan, then your ChatGPT plan, then a model on this computer.",
   };
 }
 
-/** The four choices of the engine picker, in the order they are shown. */
-export function engineOptions(local: LocalEnginesStatus, input: { apiKey: string; serverKey: boolean; localModel: string }): EngineOption[] {
+/** The choices of the engine picker, in the order they are shown. */
+export function engineOptions(local: LocalEnginesStatus, input: { apiKey: string; serverKey: boolean; localModel: string; gptModel?: string }): EngineOption[] {
   const api = apiOption(!!input.apiKey.trim(), input.serverKey);
   const plan = planOption(local.claudePlan);
+  const gpt = chatgptOption(local.chatgptPlan, input.gptModel ?? "");
   const onDevice = localOption(local.ollama, input.localModel);
-  // Same order as the server's automatic choice.
-  return [autoOption([api, plan, onDevice]), plan, onDevice, api];
+  // "Automatic" tries them in the server's order; the plans are shown first, the local model last.
+  return [autoOption([api, plan, gpt, onDevice]), plan, gpt, api, onDevice];
+}
+
+/** Entries for the ChatGPT model select. "auto" stands for Codex's own default. */
+export function gptModelOptions(models: readonly GptModelInfo[]): Array<{ value: string; label: string; description: string }> {
+  return [
+    { value: "auto", label: "Codex default", description: "The model Codex recommends" },
+    ...models.map((m, i) => ({ value: m.id, label: m.name, description: i === 0 ? `${m.id} · listed first by Codex` : m.id })),
+  ];
 }
 
 export function formatModelSize(bytes: number): string {

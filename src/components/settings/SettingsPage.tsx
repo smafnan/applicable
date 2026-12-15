@@ -1,30 +1,95 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Download, KeyRound, RefreshCw, Trash2, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Download, KeyRound, LogIn, RefreshCw, Trash2, Upload } from "lucide-react";
 import { PageContainer } from "@/components/shell/AppShell";
 import { Badge, Button, Callout, Card, ConfirmDialog, Field, Input, PageHeader, RadioCards, SegmentedControl, Select, Skeleton, toast } from "@/components/ui";
 import { OptionsForm } from "@/components/workspace/options";
 import { PRESET_DESIGNS, DEFAULT_DESIGN_ID } from "@/lib/design/presets";
+import { api } from "@/lib/api-client";
+import { SIGN_IN_ENGINES, type SignInEngine } from "@/lib/api-types";
 import { downloadText } from "@/lib/export/download";
 import { engineLine } from "@/lib/engine-labels";
 import { refreshStatus, useAiStatus } from "@/lib/hooks/use-ai-status";
 import { parseBackup, useAppStore, useHydrated, useStorageStatus } from "@/lib/store";
 import { AI_MODELS } from "@/lib/types";
 import { describeRestore, type RestoreSummary } from "./backup";
-import { engineOptions, localModelOptions } from "./engines";
+import { engineOptions, gptModelOptions, localModelOptions } from "./engines";
 
-/** Where the AI runs: the user's Claude plan, a model on this computer, or an API key. */
+/** How long Settings keeps watching for a sign-in to finish. */
+const SIGN_IN_WATCH_MS = 3 * 60_000;
+const SIGN_IN_NAME: Record<SignInEngine, string> = { "claude-plan": "Claude", "chatgpt-plan": "ChatGPT" };
+
+/**
+ * Opens Claude Code's or Codex's own sign-in in a terminal window, then
+ * watches the status until the user has signed in there (or gives up quietly
+ * after a few minutes). The app itself never handles the login.
+ */
+function useSignIn() {
+  const [pending, setPending] = useState<SignInEngine | null>(null);
+  const watch = useRef<number | null>(null);
+  const stop = () => {
+    if (watch.current !== null) window.clearInterval(watch.current);
+    watch.current = null;
+    setPending(null);
+  };
+  useEffect(() => () => {
+    if (watch.current !== null) window.clearInterval(watch.current);
+  }, []);
+
+  const start = async (engine: SignInEngine) => {
+    const name = SIGN_IN_NAME[engine];
+    const signedIn = (s: Awaited<ReturnType<typeof refreshStatus>>) => (engine === "claude-plan" ? s?.local?.claudePlan.signedIn : s?.local?.chatgptPlan.signedIn);
+    stop();
+    setPending(engine);
+    try {
+      const res = await api.signIn(engine);
+      if (!res.opened && !res.command) {
+        await refreshStatus();
+        toast.success(`Already signed in to ${name}`);
+        stop();
+        return;
+      }
+      toast.info(
+        res.opened ? `A sign-in window opened. Finish signing in to ${name} there.` : `Open a terminal and run “${res.command}”, then come back here.`,
+        { description: "This page notices when you are done." },
+      );
+      const until = Date.now() + SIGN_IN_WATCH_MS;
+      watch.current = window.setInterval(() => {
+        void refreshStatus().then((status) => {
+          if (signedIn(status)) {
+            stop();
+            toast.success(`Signed in to ${name}`);
+          } else if (Date.now() > until) {
+            stop();
+          }
+        });
+      }, 5000);
+    } catch (err) {
+      stop();
+      toast.error(err instanceof Error ? err.message : "Could not start the sign-in.");
+    }
+  };
+  return { pending, start };
+}
+
+/** Where the AI runs: the user's Claude or ChatGPT plan, a model on this computer, or an API key. */
 function EngineCard() {
   const settings = useAppStore((s) => s.settings);
   const ai = useAiStatus();
   const [showKey, setShowKey] = useState(false);
   const [checking, setChecking] = useState(false);
+  const signIn = useSignIn();
   const update = useAppStore.getState().updateSettings;
 
   const local = ai.server?.local;
   const serverKey = ai.server?.serverKey ?? false;
-  const options = local ? engineOptions(local, { apiKey: settings.apiKey, serverKey, localModel: settings.localModel }) : [];
+  const options = local ? engineOptions(local, { apiKey: settings.apiKey, serverKey, localModel: settings.localModel, gptModel: settings.gptModel }) : [];
+  // An app that is installed but signed out gets a button that opens its own sign-in.
+  const signIns = SIGN_IN_ENGINES.filter((e) => {
+    const app = e === "claude-plan" ? local?.claudePlan : local?.chatgptPlan;
+    return !!app?.installed && !app.signedIn;
+  });
   const choice = local ? settings.engine : "api";
   // What the choice comes down to right now, so the right controls show for "Automatic" too.
   const inUse = choice === "auto" ? ai.engine : choice;
@@ -74,11 +139,25 @@ function EngineCard() {
               ),
             }))}
           />
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            {signIns.map((engine) => (
+              <Button
+                key={engine}
+                size="sm"
+                loading={signIn.pending === engine}
+                loadingText="Waiting for sign-in…"
+                leadingIcon={<LogIn aria-hidden="true" />}
+                onClick={() => void signIn.start(engine)}
+              >
+                Sign in with {SIGN_IN_NAME[engine]}
+              </Button>
+            ))}
             <Button variant="secondary" size="sm" loading={checking} loadingText="Checking…" leadingIcon={<RefreshCw aria-hidden="true" />} onClick={checkAgain}>
               Check again
             </Button>
-            <p className="text-xs text-ink-faint">After you sign in to Claude Code, start Ollama or add a model.</p>
+            <p className="text-xs text-ink-faint">
+              {signIns.length ? "Sign-in opens in a terminal window and your browser. Applicable never sees your password." : "After you install or sign in to an app, start Ollama or add a model."}
+            </p>
           </div>
         </>
       ) : null}
@@ -119,7 +198,15 @@ function EngineCard() {
         </Field>
       ) : null}
 
-      {inUse === "local" && local ? (
+      {inUse === "chatgpt-plan" && local ? (
+        <Field label="ChatGPT model" hint="The models your plan offers through Codex. Larger models use up your plan’s limits faster.">
+          <Select
+            value={settings.gptModel && local.chatgptPlan.models.some((m) => m.id === settings.gptModel) ? settings.gptModel : "auto"}
+            onValueChange={(v) => update({ gptModel: v === "auto" ? "" : v })}
+            options={gptModelOptions(local.chatgptPlan.models)}
+          />
+        </Field>
+      ) : inUse === "local" && local ? (
         local.ollama.models.length ? (
           <Field label="Local model" hint="Larger models write better and take longer. A full application takes several minutes on a laptop.">
             <Select

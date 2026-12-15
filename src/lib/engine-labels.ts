@@ -4,6 +4,7 @@ import type { AiEngine } from "@/lib/types";
 /** What each engine is called in the app. */
 export const ENGINE_NAME: Record<AiEngine, string> = {
   "claude-plan": "Claude plan",
+  "chatgpt-plan": "ChatGPT plan",
   local: "Local model",
   api: "Claude API key",
 };
@@ -23,6 +24,7 @@ export function engineLine(ai: Pick<AiStatus, "ready" | "needsAccessCode" | "nee
     const plan = ai.server?.local?.claudePlan.plan;
     return plan ? `Claude ${capitalised(plan)} plan` : "Claude plan";
   }
+  if (ai.engine === "chatgpt-plan") return "ChatGPT plan";
   if (ai.engine === "local") {
     const model = localModel.trim() || ai.server?.local?.ollama.defaultModel || "";
     return model ? `On this computer · ${model}` : "On this computer";
@@ -35,7 +37,7 @@ const CHECKED = "Every sentence is checked against your profile so nothing is in
 
 /**
  * How long the wait is likely to be, said under the progress display. The
- * figures for the plan and for a local model are from timed runs on a laptop
+ * figures for the plans and for a local model are from timed runs on a laptop
  * (docs/local-models.md); a local model depends heavily on the machine.
  */
 export function waitNote(phase: "analyzing" | "generating", engine: AiEngine | null): string {
@@ -44,5 +46,6 @@ export function waitNote(phase: "analyzing" | "generating", engine: AiEngine | n
   }
   if (engine === "local") return `A model on this computer takes several minutes. ${CHECKED}`;
   if (engine === "claude-plan") return `This usually takes three to four minutes. ${CHECKED}`;
+  if (engine === "chatgpt-plan") return `This usually takes two to three minutes. ${CHECKED}`;
   return `This usually takes one to two minutes. ${CHECKED}`;
 }

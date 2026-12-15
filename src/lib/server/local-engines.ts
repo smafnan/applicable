@@ -1,17 +1,19 @@
 /**
- * The two engines that run on the computer the app runs on: the user's Claude
- * plan (through Claude Code) and a local model (through Ollama).
+ * The engines that run on the computer the app runs on: the user's Claude plan
+ * (through Claude Code), the user's ChatGPT plan (through Codex) and a local
+ * model (through Ollama).
  *
- * Both act with what belongs to whoever runs the server: a signed-in Claude
- * account, the computer's processor. So they exist only when the server is
+ * They act with what belongs to whoever runs the server: a signed-in account,
+ * the computer's processor. So they exist only when the server is
  * the user's own computer and the request comes from that computer. On a
  * hosted deployment they are off and never looked for.
  */
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import type { LocalEnginesStatus, LocalModelInfo } from "@/lib/api-types";
-import { claudeCliEnv, lastPlanUsage } from "@/lib/ai/claude-cli";
+import { dirname, join } from "node:path";
+import type { GptModelInfo, LocalEnginesStatus, LocalModelInfo } from "@/lib/api-types";
+import { claudeCliEnv, lastPlanUsage, type Env } from "@/lib/ai/claude-cli";
+import { codexCliEnv } from "@/lib/ai/codex-cli";
 import { OLLAMA_DEFAULT_URL } from "@/lib/ai/ollama";
 
 /** Set by hosting platforms; the app's own marker is filled in at build time on Netlify (next.config.ts). */
@@ -82,20 +84,22 @@ export interface ClaudePlanState {
   bin: string | null;
 }
 
-type Run = (bin: string, args: string[]) => Promise<{ stdout: string; missing: boolean }>;
+type Run = (bin: string, args: string[]) => Promise<{ stdout: string; stderr?: string; missing: boolean }>;
 
-const run: Run = (bin, args) =>
+const runWith = (env: Env): Run => (bin, args) =>
   new Promise((resolve) => {
     try {
-      execFile(bin, args, { timeout: 8000, windowsHide: true, env: claudeCliEnv(process.env) as NodeJS.ProcessEnv, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+      execFile(bin, args, { timeout: 8000, windowsHide: true, env: env as NodeJS.ProcessEnv, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
         const code = (err as NodeJS.ErrnoException | null)?.code;
         // A program that is not there, or a shim that cannot be started without a shell.
-        resolve({ stdout: String(stdout ?? ""), missing: code === "ENOENT" || code === "EINVAL" || code === "EACCES" });
+        resolve({ stdout: String(stdout ?? ""), stderr: String(stderr ?? ""), missing: code === "ENOENT" || code === "EINVAL" || code === "EACCES" });
       });
     } catch {
-      resolve({ stdout: "", missing: true });
+      resolve({ stdout: "", stderr: "", missing: true });
     }
   });
+
+const run: Run = (bin, args) => runWith(claudeCliEnv(process.env))(bin, args);
 
 /** Where Claude Code may be: the configured path, the PATH, then its own installer's folder. */
 export function claudeCandidates(env: Record<string, string | undefined> = process.env, platform: string = process.platform): string[] {
@@ -138,6 +142,114 @@ let claudeCache: Cached<ClaudePlanState> | null = null;
 export function claudePlanState(now: number = Date.now()): Promise<ClaudePlanState> {
   if (!claudeCache || now - claudeCache.at > FRESH_MS) claudeCache = { at: now, value: probeClaude(claudeCandidates()) };
   return claudeCache.value;
+}
+
+/* ---------------- Codex (ChatGPT plan) ---------------- */
+
+export interface ChatGptPlanState {
+  installed: boolean;
+  signedIn: boolean;
+  models: GptModelInfo[];
+  /** The program that answered, to run for the calls themselves. */
+  bin: string | null;
+}
+
+/** Codex's own program for each platform, as its npm launcher (bin/codex.js) finds it. */
+const CODEX_TARGETS: Record<string, string> = {
+  "win32-x64": "x86_64-pc-windows-msvc",
+  "win32-arm64": "aarch64-pc-windows-msvc",
+  "darwin-x64": "x86_64-apple-darwin",
+  "darwin-arm64": "aarch64-apple-darwin",
+  "linux-x64": "x86_64-unknown-linux-musl",
+  "linux-arm64": "aarch64-unknown-linux-musl",
+};
+
+/**
+ * Where Codex may be: the configured path, then the program inside an npm
+ * install. On Windows the npm command is a .cmd file, which cannot be started
+ * without a shell, so the program it starts is run directly. Elsewhere the
+ * command on the PATH runs as it is (the npm launcher or a Homebrew install).
+ */
+export function codexCandidates(
+  env: Record<string, string | undefined> = process.env,
+  platform: string = process.platform,
+  arch: string = process.arch,
+  execPath: string = process.execPath,
+): string[] {
+  const set = env.APPLICABLE_CODEX_BIN?.trim();
+  if (set) return [set];
+  const win = platform === "win32";
+  const prefix = env.npm_config_prefix?.trim();
+  const roots = [
+    ...(prefix ? [win ? join(prefix, "node_modules") : join(prefix, "lib", "node_modules")] : []),
+    ...(win
+      ? [...(env.APPDATA ? [join(env.APPDATA, "npm", "node_modules")] : []), join(dirname(execPath), "node_modules")]
+      : [join(dirname(dirname(execPath)), "lib", "node_modules"), "/usr/local/lib/node_modules", "/opt/homebrew/lib/node_modules"]),
+  ];
+  const target = CODEX_TARGETS[`${platform}-${arch}`];
+  const exe = win ? "codex.exe" : "codex";
+  const found: string[] = win ? [] : ["codex"];
+  if (target) {
+    const pkg = `codex-${platform}-${arch}`;
+    for (const root of roots) {
+      found.push(
+        join(root, "@openai", "codex", "node_modules", "@openai", pkg, "vendor", target, "bin", exe),
+        join(root, "@openai", pkg, "vendor", target, "bin", exe),
+        join(root, "@openai", "codex", "vendor", target, "bin", exe),
+      );
+    }
+  }
+  // A codex.exe on the PATH (a standalone install).
+  if (win) found.push("codex");
+  return [...new Set(found)];
+}
+
+/** "Logged in using ChatGPT"; a login with an API key would bill the key, not the plan. */
+export const chatgptSignedIn = (text: string) => /logged in using chatgpt/i.test(text);
+
+/** The models in Codex's own list that it offers to choose, most recommended first. */
+export function readCodexModels(json: string): GptModelInfo[] {
+  let data: { models?: Array<{ slug?: unknown; display_name?: unknown; visibility?: unknown; priority?: unknown }> };
+  try {
+    data = JSON.parse(json) as typeof data;
+  } catch {
+    return [];
+  }
+  return (data.models ?? [])
+    .filter((m) => m.visibility === "list" && typeof m.slug === "string" && /^[\w.:-]{1,80}$/.test(m.slug))
+    .sort((a, b) => (typeof a.priority === "number" ? a.priority : 999) - (typeof b.priority === "number" ? b.priority : 999))
+    .map((m) => ({ id: m.slug as string, name: typeof m.display_name === "string" && m.display_name.trim() ? m.display_name.trim().slice(0, 60) : (m.slug as string) }));
+}
+
+const runCodex: Run = (bin, args) => runWith(codexCliEnv(process.env))(bin, args);
+
+/**
+ * Asks Codex whether it is signed in with ChatGPT (`codex login status`, which
+ * answers at once) and, when it is, which models the plan offers. Only the
+ * sign-in state is kept, not the account.
+ */
+export async function probeCodex(candidates: string[], runner: Run = runCodex): Promise<ChatGptPlanState> {
+  for (const bin of candidates) {
+    const { stdout, stderr = "", missing } = await runner(bin, ["login", "status"]);
+    if (missing) continue;
+    const signedIn = chatgptSignedIn(`${stdout}\n${stderr}`);
+    const models = signedIn ? readCodexModels((await runner(bin, ["debug", "models"])).stdout) : [];
+    return { installed: true, signedIn, models, bin };
+  }
+  return { installed: false, signedIn: false, models: [], bin: null };
+}
+
+let codexCache: Cached<ChatGptPlanState> | null = null;
+
+export function chatgptPlanState(now: number = Date.now()): Promise<ChatGptPlanState> {
+  if (!codexCache || now - codexCache.at > FRESH_MS) codexCache = { at: now, value: probeCodex(codexCandidates()) };
+  return codexCache.value;
+}
+
+/** After a sign-in window was opened: the next status asks the programs again. */
+export function forgetSignIns(): void {
+  claudeCache = null;
+  codexCache = null;
 }
 
 /* ---------------- Ollama ---------------- */
@@ -231,6 +343,7 @@ export function ollamaState(now: number = Date.now()): Promise<OllamaState> {
 /** For tests. */
 export function forgetLocalEngines(): void {
   claudeCache = null;
+  codexCache = null;
   ollamaCache = null;
   shown.clear();
 }
@@ -256,9 +369,10 @@ export function defaultLocalModel(models: OllamaModel[], env: Record<string, str
 }
 
 /** What the Settings page shows about this computer's engines. */
-export function localEnginesStatus(claude: ClaudePlanState, ollama: OllamaState): LocalEnginesStatus {
+export function localEnginesStatus(claude: ClaudePlanState, ollama: OllamaState, chatgpt: ChatGptPlanState): LocalEnginesStatus {
   return {
     claudePlan: { installed: claude.installed, signedIn: claude.signedIn, plan: claude.plan, usage: claude.signedIn ? lastPlanUsage() : null },
+    chatgptPlan: { installed: chatgpt.installed, signedIn: chatgpt.signedIn, models: chatgpt.models },
     ollama: {
       running: ollama.running,
       models: ollama.models.map(({ name, sizeBytes, parameters, vision }) => ({ name, sizeBytes, parameters, vision })),

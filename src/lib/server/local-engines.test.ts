@@ -1,14 +1,36 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as analyzeJob } from "@/app/api/job/analyze/route";
 import type { StatusResponse } from "@/lib/api-types";
 import { resolveLlm, statusFor } from "./ai";
 import * as engines from "./local-engines";
-import { claudeCandidates, defaultLocalModel, localEnginesAllowed, ollamaUrl, probeClaude, probeOllama, type OllamaModel } from "./local-engines";
+import {
+  chatgptSignedIn,
+  claudeCandidates,
+  codexCandidates,
+  defaultLocalModel,
+  localEnginesAllowed,
+  ollamaUrl,
+  probeClaude,
+  probeCodex,
+  probeOllama,
+  readCodexModels,
+  type ChatGptPlanState,
+  type OllamaModel,
+} from "./local-engines";
 
 const request = (url: string, headers: Record<string, string> = {}) => new Request(url, { headers });
 const local = (headers: Record<string, string> = {}) => request("http://localhost:3000/api/status", { host: "localhost:3000", ...headers });
 
 const model = (name: string, sizeBytes: number, extra: Partial<OllamaModel> = {}): OllamaModel => ({ name, sizeBytes, parameters: "", vision: false, thinking: false, contextLength: 32768, ...extra });
+
+const NO_CODEX: ChatGptPlanState = { installed: false, signedIn: false, models: [], bin: null };
+const GPT = { id: "gpt-6.2-sol", name: "GPT-6.2-Sol" };
+const codex = (state: Partial<ChatGptPlanState>) => vi.spyOn(engines, "chatgptPlanState").mockResolvedValue({ ...NO_CODEX, ...state });
+
+// The tests never run the Codex installed on the computer that runs them.
+beforeEach(() => {
+  codex({});
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -74,6 +96,45 @@ describe("finding Claude Code", () => {
   });
 });
 
+describe("finding Codex", () => {
+  const models = JSON.stringify({
+    models: [
+      { slug: "gpt-6.1-terra", display_name: "GPT-6.1-Terra", visibility: "list", priority: 4 },
+      { slug: "gpt-6.2-sol", display_name: "GPT-6.2-Sol", visibility: "list", priority: 1 },
+      { slug: "codex-auto-review", display_name: "Auto review", visibility: "hide", priority: 0 },
+      { slug: "bad slug; rm", display_name: "Bad", visibility: "list", priority: 2 },
+    ],
+  });
+
+  it("counts only a ChatGPT sign-in, and lists the plan's models most recommended first", async () => {
+    const asked: string[][] = [];
+    const state = await probeCodex(["codex.exe"], async (_bin, args) => {
+      asked.push(args);
+      // Codex writes the sign-in state on standard error.
+      return args[0] === "login" ? { stdout: "", stderr: "Logged in using ChatGPT\n", missing: false } : { stdout: models, missing: false };
+    });
+    expect(state).toEqual({ installed: true, signedIn: true, models: [GPT, { id: "gpt-6.1-terra", name: "GPT-6.1-Terra" }], bin: "codex.exe" });
+    expect(asked).toEqual([["login", "status"], ["debug", "models"]]);
+    expect(chatgptSignedIn("Logged in using an API key - sk-proj-***")).toBe(false);
+    expect(await probeCodex(["codex.exe"], async () => ({ stdout: "", stderr: "Logged in using an API key", missing: false }))).toEqual({ installed: true, signedIn: false, models: [], bin: "codex.exe" });
+    expect(await probeCodex(["a", "b"], async () => ({ stdout: "", missing: true }))).toEqual(NO_CODEX);
+    expect(readCodexModels("not json")).toEqual([]);
+  });
+
+  it("runs Codex's own program on Windows, where the npm command needs a shell", () => {
+    expect(codexCandidates({ APPLICABLE_CODEX_BIN: "D:/tools/codex.exe" })).toEqual(["D:/tools/codex.exe"]);
+    const win = codexCandidates({ APPDATA: "C:/Users/u/AppData/Roaming" }, "win32", "x64", "C:/Program Files/nodejs/node.exe");
+    expect(win[0].replace(/\\/g, "/")).toBe(
+      "C:/Users/u/AppData/Roaming/npm/node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
+    );
+    expect(win.at(-1)).toBe("codex");
+    expect(win.slice(0, -1).every((p) => p.endsWith("codex.exe"))).toBe(true);
+    const mac = codexCandidates({}, "darwin", "arm64", "/opt/homebrew/bin/node");
+    expect(mac[0]).toBe("codex");
+    expect(mac.some((p) => p.replace(/\\/g, "/").endsWith("@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex"))).toBe(true);
+  });
+});
+
 describe("finding local models", () => {
   const tags = { models: [{ name: "qwen2.5vl:7b", size: 6e9, digest: "a", details: { parameter_size: "8.3B" } }, { name: "nomic-embed-text:latest", size: 3e8, digest: "b" }, { name: "bad name; rm", size: 1 }] };
   const ollama = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -120,8 +181,9 @@ describe("choosing the engine for a request", () => {
   const withModels = (...models: OllamaModel[]) => vi.spyOn(engines, "ollamaState").mockResolvedValue({ running: true, models, baseUrl: "http://127.0.0.1:11434" });
   const noOllama = () => vi.spyOn(engines, "ollamaState").mockResolvedValue({ running: false, models: [], baseUrl: "http://127.0.0.1:11434" });
 
-  it("automatic: an API key first, then the Claude plan, then a local model", async () => {
+  it("automatic: an API key first, then the Claude plan, then the ChatGPT plan, then a local model", async () => {
     signedIn();
+    codex({ installed: true, signedIn: true, models: [GPT], bin: "codex.exe" });
     withModels(model("qwen3:14b", 9e9));
     expect(await resolveLlm(post({ "x-anthropic-key": KEY }))).toMatchObject({ engine: "api" });
     expect(await resolveLlm(post({}))).toMatchObject({ engine: "claude-plan", model: "claude-opus-5-5" });
@@ -129,6 +191,8 @@ describe("choosing the engine for a request", () => {
     expect(await resolveLlm(post({}))).toMatchObject({ engine: "api" });
     vi.unstubAllEnvs();
     signedOut();
+    expect(await resolveLlm(post({}))).toMatchObject({ engine: "chatgpt-plan", model: "codex-default", reads: { pdf: false, image: true } });
+    codex({ installed: true, signedIn: false, bin: "codex.exe" });
     expect(await resolveLlm(post({}))).toMatchObject({ engine: "local", model: "qwen3:14b" });
     noOllama();
     expect(await resolveLlm(post({}))).toMatchObject({ code: "no_api_key", message: expect.stringContaining("No AI engine is ready") });
@@ -149,6 +213,17 @@ describe("choosing the engine for a request", () => {
     expect(await resolveLlm(post({ "x-ai-engine": "local" }))).toMatchObject({ code: "engine_unavailable", message: expect.stringContaining("no model installed") });
     noOllama();
     expect(await resolveLlm(post({ "x-ai-engine": "local" }))).toMatchObject({ code: "engine_unavailable", message: expect.stringContaining("not running") });
+  });
+
+  it("uses the ChatGPT plan with a model from Codex's own list only", async () => {
+    codex({ installed: true, signedIn: true, models: [GPT], bin: "codex.exe" });
+    expect(await resolveLlm(post({ "x-ai-engine": "chatgpt-plan", "x-anthropic-key": KEY, "x-ai-gpt-model": "gpt-6.2-sol" }))).toMatchObject({ engine: "chatgpt-plan", model: "gpt-6.2-sol" });
+    expect(await resolveLlm(post({ "x-ai-engine": "chatgpt-plan", "x-ai-gpt-model": "gpt-9-made-up" }))).toMatchObject({ code: "engine_unavailable", message: expect.stringContaining("does not offer") });
+    codex({ installed: true, signedIn: false, bin: "codex.exe" });
+    expect(await resolveLlm(post({ "x-ai-engine": "chatgpt-plan" }))).toMatchObject({ code: "engine_unavailable", message: expect.stringContaining("Sign in with ChatGPT") });
+    codex({});
+    expect(await resolveLlm(post({ "x-ai-engine": "chatgpt-plan" }))).toMatchObject({ code: "engine_unavailable", message: expect.stringContaining("was not found") });
+    expect(await resolveLlm(post({ "x-ai-engine": "chatgpt-plan" }, "https://applicable.example/api/tailor"))).toMatchObject({ message: expect.stringContaining("your own computer") });
   });
 
   it("says what to do when Claude Code is signed out or missing", async () => {
@@ -185,9 +260,11 @@ describe("the status endpoint", () => {
   it("tells this computer's own page what is installed, without account details", async () => {
     vi.spyOn(engines, "claudePlanState").mockResolvedValue({ installed: true, signedIn: true, plan: "max", bin: "C:/Users/someone/.local/bin/claude.exe" });
     vi.spyOn(engines, "ollamaState").mockResolvedValue({ running: true, models: [model("qwen3:14b", 9e9, { vision: false })], baseUrl: "http://127.0.0.1:11434" });
+    codex({ installed: true, signedIn: true, models: [GPT], bin: "C:/Users/someone/AppData/Roaming/npm/codex.exe" });
     const body = await get(local());
     expect(body.local).toEqual({
       claudePlan: { installed: true, signedIn: true, plan: "max", usage: null },
+      chatgptPlan: { installed: true, signedIn: true, models: [GPT] },
       ollama: { running: true, models: [{ name: "qwen3:14b", sizeBytes: 9e9, parameters: "", vision: false }], defaultModel: "qwen3:14b" },
     });
     expect(JSON.stringify(body)).not.toContain("someone");
@@ -195,10 +272,12 @@ describe("the status endpoint", () => {
 
   it("says nothing about them to anyone else", async () => {
     const claude = vi.spyOn(engines, "claudePlanState");
+    const gpt = codex({});
     expect((await get(request("https://applicable.example/api/status", { host: "applicable.example" }))).local).toBeUndefined();
     expect((await get(local({ "sec-fetch-site": "cross-site" }))).local).toBeUndefined();
     vi.stubEnv("APP_ACCESS_CODE", "open-sesame");
     expect((await get(local())).local).toBeUndefined();
     expect(claude).not.toHaveBeenCalled();
+    expect(gpt).not.toHaveBeenCalled();
   });
 });

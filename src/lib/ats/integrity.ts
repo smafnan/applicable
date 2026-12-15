@@ -13,7 +13,7 @@
 import { EMAIL_PLACEHOLDER, PHONE_PLACEHOLDER, redactContacts } from "@/lib/privacy";
 import type { ContactInfo, CoverLetter, IntegrityFlag, JobKeyword, KeywordMatch, MasterProfile, ResumeDoc } from "@/lib/types";
 import { at, resumeLocations, type ResumeLocations } from "./locations";
-import { findKeyword, indexText, samePhrase, type TextIndex } from "./match";
+import { findKeyword, indexText, productLikeKeyword, samePhrase, type TextIndex } from "./match";
 import { phraseKey, prepareText, tokenizeDetailed, tokenizePrepared, type Tok } from "./normalize";
 import { expandVariants } from "./synonyms";
 import { profileToPlainText } from "./text";
@@ -35,6 +35,11 @@ export interface IntegrityOptions {
    * letter or in the CV headline.
    */
   jobTitle?: string;
+  /**
+   * Today, for "Present" and for counting months of experience. Defaults to
+   * the middle of currentYear when only that is given, else to the real date.
+   */
+  now?: Date;
 }
 
 interface Fragment {
@@ -42,7 +47,13 @@ interface Fragment {
   text: string;
   /** Gap keywords inside an occurrence of the job title are not flagged here. */
   titleExempt?: boolean;
+  /** The profile role this text belongs to: its figures should come from that role. */
+  roleId?: string;
 }
+
+/** The date the checks count to. */
+const today = (opts: IntegrityOptions): Date =>
+  opts.now ?? (opts.currentYear !== undefined ? new Date(opts.currentYear, 5, 30) : new Date());
 
 type Flag = Omit<IntegrityFlag, "id" | "source" | "dismissed">;
 
@@ -91,6 +102,8 @@ interface Num {
   /** No currency, unit, multiplier or "+". */
   bare: boolean;
   years: boolean;
+  /** "thousands of": a size with no figure; value is the least it can mean. */
+  vague?: boolean;
 }
 
 const NUM_RE = /([$€£¥₹]\s?)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)/gu;
@@ -330,6 +343,39 @@ const NUMBER_WORD_RE = new RegExp(
 /** The next word of a spelled number: "forty-five", "one hundred and twenty", "two million". */
 const NEXT_NUMBER_WORD_RE = /([ \t\u00a0-]+)(?:(and)[ \t\u00a0]+)?(\p{L}+)/iuy;
 
+/** People a figure can count: "8 engineers", "eight analysts", "zwei Teams". */
+const PEOPLE_RE =
+  /^(?:people|persons?|staff|employees?|engineers?|developers?|designers?|analysts?|managers?|reports?|members?|hires?|interns?|students?|colleagues?|consultants?|contractors?|specialists?|scientists?|researchers?|testers?|agents?|reps?|representatives?|nurses?|teachers?|tutors?|volunteers?|leads?|architects?|writers?|editors?|marketers?|recruiters?|apprentices?|trainees?|freelancers?|associates?|officers?|technicians?|operators?|accountants?|lawyers?|clinicians?|doctors?|physicians?|pharmacists?|chefs?|cooks?|drivers?|workers?|teammates?|mentees?|juniors?|team|teams|squads?|crews?|fte|ftes|headcount|entwickler(?:n|innen)?|mitarbeiter(?:n|innen)?|mitarbeitende(?:n)?|personen|kolleg(?:en|innen)|ingenieur(?:e|en|innen)|analyst(?:en|innen)|berater(?:n|innen)?|personnes|collaborateurs|d\u00e9veloppeurs|ing\u00e9nieurs|personas|empleados|desarrolladores|ingenieros|persone|sviluppatori|mensen|medewerkers|pessoas|desenvolvedores)$/iu;
+/** "team of 8", "Team von 8", "\u00e9quipe de 8": the figure is a number of people. */
+const TEAM_BEFORE_RE = /(?<!\p{L})(?:teams?|group|staff|crew|squad|headcount|department|\u00e9quipe|equipo|equipe|squadra)\s+(?:of|von|de|di|van)\s+$/iu;
+/** Words in -s that are not plurals of things. */
+const NOT_PLURAL = new Set([
+  "this", "thus", "plus", "less", "unless", "across", "always", "perhaps", "does", "goes", "makes", "gives", "takes", "its", "his",
+  "hers", "ours", "yours", "theirs", "whereas", "besides", "sometimes", "afterwards", "towards", "upwards", "downwards", "regardless",
+  "nevertheless", "was", "has", "times",
+]);
+const NOT_A_NOUN = new Set([
+  "of", "and", "or", "to", "in", "the", "a", "an", "for", "with", "at", "on", "by", "from", "as", "were", "was", "are", "is", "who",
+  "that", "which", "we", "i", "they", "more", "than", "times", "years", "year",
+]);
+const isPlural = (w: string) => w.length >= 4 && /[^siu]s$/iu.test(w) && !NOT_PLURAL.has(w.toLowerCase());
+
+/** What the figure ending at `end` counts, from the next word or two: "8 engineers", "three new markets". */
+function countedNoun(text: string, end: number): "people" | "thing" | null {
+  const m = /^[ \t\u00a0]+(\p{L}[\p{L}'\u2019]*)(?:[ \t\u00a0]+(\p{L}[\p{L}'\u2019]*))?/u.exec(text.slice(end, end + 48));
+  if (!m) return null;
+  for (const w of m[2] && !NOT_A_NOUN.has(m[1].toLowerCase()) ? [m[1], m[2]] : [m[1]]) {
+    if (PEOPLE_RE.test(w)) return "people";
+    if (isPlural(w)) return "thing";
+  }
+  return null;
+}
+
+/** A figure that is a number of people: "team of 8", "eight analysts", "3 direct reports". */
+function aboutPeople(text: string, n: Num): boolean {
+  return countedNoun(text, n.end) === "people" || TEAM_BEFORE_RE.test(text.slice(Math.max(0, n.index - 32), n.index));
+}
+
 function spelledNumbers(text: string): SpelledNum[] {
   const out: SpelledNum[] = [];
   let readTo = 0;
@@ -369,13 +415,17 @@ function spelledNumbers(text: string): SpelledNum[] {
       end = next.index + next[0].length;
     }
     readTo = end;
+    // "2 million", "1.5 billion": the scale of a figure written in digits, read there.
+    if (/\d[ \t ]*$/u.test(text.slice(Math.max(0, start - 2), start))) continue;
     const n = readNumberTail(text, start, end, "", false, total + current);
     if (!n) continue;
     const after = text[n.end] ?? " ";
     if (/[\p{N}_/]/u.test(after)) continue;
     // "twenty-first century", "thirty-something": an ordinal or an approximation, not a figure
     if (n.bare && /^-(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|something|odd|ish)(?!\p{L})/iu.test(text.slice(n.end, n.end + 12))) continue;
-    const notable = n.kind !== "plain" || (specific && n.value > 10);
+    // "eight years", "eight people", "three new markets" are claims; "one of", "two-way" are not.
+    const counts = n.bare && n.value >= 2 && countedNoun(text, n.end) !== null;
+    const notable = n.kind !== "plain" || (specific && n.value > 10) || n.years || counts;
     out.push({ ...n, notable });
   }
   for (const m of text.matchAll(FOLD_RE)) {
@@ -388,9 +438,46 @@ function spelledNumbers(text: string): SpelledNum[] {
   return out;
 }
 
+/**
+ * "doubled", "tripled", "halved", "cut in half", "twice as fast". The bare
+ * "double", "triple" and "halve" are left out: "Double Diamond", "double-entry",
+ * "triple bottom line" and "double down" are not figures, nor is "doubles as" ("doubled as a result" still is).
+ */
+const MULTIPLIER_WORD_RE = /(?<!\p{L})(?:(doubl|tripl|quadrupl|halv)(?:ed|(?:es|ing)(?!\s+as(?!\p{L})))|(twice)(?=\s+(?:as|the|over)(?!\p{L}))|(?:in|by)\s+(half))(?!\p{L})/giu;
+const MULTIPLIER_VALUES: Record<string, number> = { doubl: 2, tripl: 3, quadrupl: 4, halv: 0.5, twice: 2, half: 0.5 };
+/** "a decade", "two decades", "over a decade". */
+const DECADE_RE = /(?<![\p{L}\p{N}-])(?:(a|one|two|three|four|[1-4])\s+)?(decades?)(?!\p{L})/giu;
+const DECADE_COUNT: Record<string, number> = { a: 1, one: 1, two: 2, three: 3, four: 4 };
+/** "thousands of users": a size with no figure, and the least it means. */
+const VAGUE_RE = /(?<!\p{L})(dozens|hundreds|thousands|millions|billions)(?:\s+(?:and|or)\s+(?:dozens|hundreds|thousands|millions|billions))?\s+of(?!\p{L})/giu;
+const VAGUE_LEAST: Record<string, number> = { dozens: 24, hundreds: 100, thousands: 1e3, millions: 1e6, billions: 1e9 };
+
+/** Figures written as words other than numbers: multipliers, decades, "thousands of". */
+function wordFigures(text: string): Num[] {
+  const out: Num[] = [];
+  const word = (index: number, raw: string, value: number, kind: Num["kind"], extra: Partial<Num> = {}): Num => ({
+    value, kind, unit: "", raw, index, end: index + raw.length, bare: false, years: false, ...extra,
+  });
+  for (const m of text.matchAll(MULTIPLIER_WORD_RE)) {
+    out.push(word(m.index ?? 0, m[0], MULTIPLIER_VALUES[(m[1] ?? m[2] ?? m[3]).toLowerCase()], "x"));
+  }
+  for (const m of text.matchAll(DECADE_RE)) {
+    const count = m[1] ? DECADE_COUNT[m[1].toLowerCase()] ?? +m[1] : m[2].toLowerCase() === "decades" ? 2 : 1;
+    out.push(word(m.index ?? 0, m[0], count * 10, "plain", { years: true }));
+  }
+  for (const m of text.matchAll(VAGUE_RE)) out.push(word(m.index ?? 0, m[0], VAGUE_LEAST[m[1].toLowerCase()], "plain", { vague: true }));
+  return out;
+}
+
 /** Every figure in a CV or letter fragment that the check looks at, in reading order. */
 function figuresIn(text: string): Num[] {
-  return [...extractNumbers(text), ...spelledNumbers(text).filter((n) => n.notable)].sort((a, b) => a.index - b.index);
+  const words = wordFigures(text);
+  // "two decades": the number is part of the word figure, read there.
+  const inWord = (n: Num) => words.some((w) => n.index >= w.index && n.end <= w.end);
+  return [...extractNumbers(text), ...spelledNumbers(text).filter((n) => n.notable)]
+    .filter((n) => !inWord(n))
+    .concat(words)
+    .sort((a, b) => a.index - b.index);
 }
 
 interface Known {
@@ -401,10 +488,17 @@ interface Known {
   units: Set<string>;
   /** Amount -> the currency symbols it is written with ("" = none). */
   money: Map<number, Set<string>>;
-  /** Figures the text states as a number of years ("6 years of experience"). */
+  /** "from 30 to 15": the second figure over the first (0.5), so "halved" can be checked. */
+  ratios: number[];
+  /** The least that the text's own "thousands of" / "millions of" means (0 when it has none). */
+  vagueLeast: number;
+  /** Numbers of years the text states ("10 years", "over a decade"): only these back a number of years. */
   years: Set<number>;
-  spanYears: number;
 }
+
+const emptyKnown = (): Known => ({
+  plain: new Set(), pct: new Set(), x: new Set(), units: new Set(), money: new Map(), ratios: [], vagueLeast: 0, years: new Set(),
+});
 
 function unitKey(unit: string, value: number): string {
   const [family, factor] = UNIT_BASE.get(unit) ?? [unit, 1];
@@ -435,8 +529,28 @@ function otherCurrencies(known: Known, n: Num): string[] | null {
   return [...symbols];
 }
 
+/** A calendar year, not a size: "thousands of" is not backed by "2019". */
+const yearLike = (v: number) => Number.isInteger(v) && v >= 1900 && v <= 2100;
+
+/** Whether "from A to B" in the text gives this multiplier ("from 20 to 40" backs "doubled"; "4x" also backs "a 4x cut"). */
+function ratioKnown(known: Known, value: number, eitherWay: boolean): boolean {
+  const near = (r: number) => Math.abs(r - value) <= value * 0.1;
+  return known.ratios.some((r) => near(r) || (eitherWay && near(1 / r)));
+}
+
 function isKnown(known: Known, n: Num): boolean {
-  if (n.kind === "x") return known.x.has(n.value);
+  // "12 offices" does not back "12 years".
+  if (n.years) return known.years.has(n.value);
+  if (n.vague) {
+    return known.vagueLeast >= n.value || [...known.money.keys()].some((v) => v >= n.value && !yearLike(v));
+  }
+  if (n.kind === "x") {
+    if (known.x.has(n.value)) return true;
+    // "doubled" = +100 %, "tripled" = +200 %, "halved" = -50 %
+    const pct = n.value >= 1 ? (n.value - 1) * 100 : (1 - n.value) * 100;
+    if (!n.bare && /\p{L}/u.test(n.raw[0] ?? "") && known.pct.has(clean(pct))) return true;
+    return ratioKnown(known, n.value, /\d/.test(n.raw));
+  }
   if (n.kind === "pct") return known.pct.has(n.value);
   if (n.unit) return known.units.has(unitKey(n.unit, n.value));
   if (otherCurrencies(known, n)) return false;
@@ -446,11 +560,11 @@ function isKnown(known: Known, n: Num): boolean {
 
 const RANGE_GAP = /^\s*(?:to|-|–|—|and|or|through|thru|vs\.?|versus|→|->|bis|à|a|al|tot)\s*$/iu;
 const ONE_UNIT_RE = /(?<!\p{L})(?:an?|one|per|each|every)\s+(second|minute|hour|day|week|month)(?!\p{L})/giu;
-const MULTIPLIED_RE = /(?<!\p{L})(?:(doubl|tripl|quadrupl)(?:ed|es|ing|e)|(twice))(?!\p{L})/giu;
+const MULTIPLIED_RE = /(?<!\p{L})(?:(doubl|tripl|quadrupl|halv)(?:ed|es|ing|e)|(twice)|(?:in|by)\s+(half))(?!\p{L})/giu;
 
 /** Figures a text states, with the forms it writes them in. */
 function knownFromText(text: string): Known {
-  const known: Known = { plain: new Set(), pct: new Set(), x: new Set(), units: new Set(), money: new Map(), years: new Set(), spanYears: 0 };
+  const known = emptyKnown();
   const nums = [...extractNumbers(text), ...spelledNumbers(text)].sort((a, b) => a.index - b.index);
   nums.forEach((n, i) => {
     addKnown(known, n);
@@ -461,7 +575,10 @@ function knownFromText(text: string): Known {
     const typed = (x: Num) => x.kind !== "plain" || x.unit !== "";
     if (!typed(n) && typed(next)) addKnown(known, { ...next, value: n.value });
     if (typed(n) && !typed(next)) addKnown(known, { ...n, value: next.value });
-    if (next.years && n.kind === "plain" && !n.unit) known.years.add(n.value); // "5-7 years"
+    // "from 30 to 15 incidents": the change as a multiplier, when both ends measure the same thing.
+    if (n.value > 0 && next.value > 0 && n.kind === next.kind && (n.unit === next.unit || !n.unit || !next.unit)) {
+      known.ratios.push(clean(next.value / n.value));
+    }
 
     // "$20–30M", "5-10k": a scale written once covers the lower end too (not "from 800 to 1.2k").
     if (!n.scale && next.scale && n.kind === "plain" && !n.unit && n.value * next.scale <= next.value) {
@@ -469,10 +586,9 @@ function knownFromText(text: string): Known {
     }
   });
   for (const m of text.matchAll(ONE_UNIT_RE)) known.units.add(unitKey(UNIT_WORDS.get(m[1].toLowerCase())!, 1));
-  for (const m of text.matchAll(MULTIPLIED_RE)) {
-    const stemWord = (m[1] ?? "").toLowerCase();
-    known.x.add(m[2] ? 2 : stemWord === "doubl" ? 2 : stemWord === "tripl" ? 3 : 4);
-  }
+  for (const m of text.matchAll(MULTIPLIED_RE)) known.x.add(MULTIPLIER_VALUES[(m[1] ?? m[2] ?? m[3]).toLowerCase()]);
+  for (const m of text.matchAll(VAGUE_RE)) known.vagueLeast = Math.max(known.vagueLeast, VAGUE_LEAST[m[1].toLowerCase()]);
+  for (const n of wordFigures(text)) if (n.years) known.years.add(n.value);
   if (/(?<!\p{L})dozens?(?!\p{L})/iu.test(text)) known.plain.add(12);
   return known;
 }
@@ -539,30 +655,292 @@ function memoKnown(key: string, make: () => Known): Known {
   return known;
 }
 
-function knownNumbers(profile: MasterProfile, text: string, currentYear: number): Known {
-  const c = profile.contact;
-  const key = JSON.stringify([currentYear, c.phone, c.location, c.links, profileDates(profile)]);
-  return memoKnown(`profile|${key}|${text}`, () => buildKnownNumbers(profile, text, currentYear));
+/* --------------------------- years of experience --------------------------- */
+
+type Span = [number, number];
+
+/**
+ * A date field as a month count. Read with dateKey, so "heute", "aktuell",
+ * "März 2019" and "févr. 2020" count the same here as in the fact rules.
+ */
+function monthIndex(date: string, now: Date, isEnd: boolean): number | null {
+  const key = dateKey(date);
+  if (key === "present") return now.getFullYear() * 12 + now.getMonth();
+  const m = key.match(/^((?:19|20)\d{2})(?:-(\d{1,2}))?$/);
+  if (!m) return null;
+  return +m[1] * 12 + (m[2] ? +m[2] - 1 : isEnd ? 11 : 0);
 }
 
-function buildKnownNumbers(profile: MasterProfile, text: string, currentYear: number): Known {
-  const body = withoutContactDetails(text, profile.contact);
-  const known = knownFromText(body);
-  for (const d of profileDates(profile)) for (const y of d.match(YEAR_RE) ?? []) known.plain.add(+y);
-  for (const m of body.matchAll(DATE_YEAR_RE)) known.plain.add(+(m[1] ?? m[2]));
-  let first = Infinity;
-  let last = -Infinity;
-  for (const x of profile.experience) {
-    for (const d of [x.startDate, x.endDate]) {
-      for (const y of d.match(/\b(?:19|20)\d{2}\b/g) ?? []) {
-        first = Math.min(first, +y);
-        last = Math.max(last, +y);
-      }
-      if (PRESENT_RE.test(d) || (d === x.endDate && !d.trim() && x.startDate.trim())) last = Math.max(last, currentYear);
+/** A role's months, first to last; null when its start can't be read. An empty end date means it is ongoing. */
+function roleSpan(x: { startDate: string; endDate: string }, now: Date): Span | null {
+  const start = monthIndex(x.startDate, now, false);
+  if (start === null) return null;
+  const end = monthIndex(x.endDate, now, true) ?? (x.endDate.trim() ? start : now.getFullYear() * 12 + now.getMonth());
+  return end >= start ? [start, end] : null;
+}
+
+/** Months the spans cover, overlaps counted once. */
+function unionMonths(spans: Span[]): number {
+  let months = 0;
+  let cursor = -Infinity;
+  for (const [s, e] of [...spans].sort((a, b) => a[0] - b[0])) {
+    const from = Math.max(s, cursor + 1);
+    if (e >= from) months += e - from + 1;
+    cursor = Math.max(cursor, e);
+  }
+  return months;
+}
+
+const spansOf = (roles: Array<{ startDate: string; endDate: string }>, now: Date): Span[] =>
+  roles.map((x) => roleSpan(x, now)).filter((s): s is Span => s !== null);
+
+/** Years of work experience from the profile's dated roles, overlaps counted once. */
+export function careerYears(profile: Pick<MasterProfile, "experience">, now = new Date()): number {
+  return Math.floor(unionMonths(spansOf(profile.experience, now)) / 12);
+}
+
+const yearsText = (months: number) =>
+  months < 12 ? `${months} month${months === 1 ? "" : "s"}` : `${Math.floor(months / 12)} year${months < 24 ? "" : "s"}`;
+
+/** The word for years after a figure: "years", "yrs", "-year", "Jahren", "-jähriger", "ans", "años"… (group 1: a hyphen). */
+const YEARS_WORD_RE =
+  /^\s?\+?\s?(-?)\s?(years?|yrs?|jahre|jahren|jahr|j(?:ä|ae)hrig\p{L}*|ans?|années?|años?|anos?|anni|anno|jaar|jaren)(?:['’]s?)?(?!\p{L})/iu;
+/** "two years ago", "5 years old", "3 years later": a point in time, not experience. */
+const NOT_TENURE_AFTER = /^[\s-]*(?:ago|old|later|earlier|before|after|ahead|of\s+age|younger|older|hence|from\s+now|zuvor|später|plus\s+tard|después|dopo|geleden)(?!\p{L})/iu;
+/** "3 years in a row": a length of time, not experience in something. */
+const DURATION_AFTER = /^\s*(?:in\s+a\s+row|running|straight|consecutive(?:ly)?|in\s+succession|in\s+folge|hintereinander|d'affilée|seguidos|di\s+fila|op\s+rij)(?!\p{L})/iu;
+/** "nearly 10 years", "almost a decade": a claim of a little less. */
+const APPROX_BEFORE = /(?<!\p{L})(?:nearly|almost|close\s+to|just\s+under|approaching|fast|knapp|beinahe|presque|près\s+de|casi|quasi|bijna)\s+$/iu;
+
+/** Words that name experience itself: "years of experience", "a 10-year career". */
+const EXPERIENCE_WORDS = new Set([
+  "experience", "experiences", "career", "careers", "track", "background", "tenure", "history", "erfahrung", "berufserfahrung",
+  "praxiserfahrung", "karriere", "expérience", "carrière", "experiencia", "carrera", "esperienza", "carriera", "ervaring", "werkervaring",
+  "loopbaan", "experiência", "carreira",
+]);
+/** Words that end what the years are of: "10 years in fintech and a love of design". */
+const SCOPE_STOP = new Set([
+  "and", "or", "but", "while", "whilst", "where", "which", "who", "whom", "whose", "that", "for", "to", "from", "since", "until",
+  "till", "by", "through", "plus", "including", "such", "like", "then", "so", "i", "we",
+  "und", "oder", "sowie", "seit", "bis", "für", "durch", "wobei", "davon", "et", "ou", "depuis", "pour", "jusqu", "qui", "que", "dont",
+  "y", "o", "desde", "para", "hasta", "quien", "donde", "e", "per", "fino", "che", "sinds", "voor", "tot", "waarbij", "até",
+]);
+/** Words that lead into what the years are of: "of", "in", "at", "as", "with"… */
+const SCOPE_PREP = new Set([
+  "of", "in", "into", "on", "within", "with", "as", "at", "across", "im", "von", "vom", "mit", "bei", "als", "de", "du", "des", "d",
+  "en", "dans", "chez", "comme", "del", "con", "como", "em", "no", "na", "nos", "nas", "com", "di", "nel", "nella", "nei", "nelle",
+  "come", "van", "met", "bij",
+]);
+/** Words that say nothing about what the years are of. */
+const SCOPE_SKIP = new Set([
+  "the", "a", "an", "my", "our", "his", "her", "their", "over", "more", "than", "about", "around", "nearly", "almost", "professional",
+  "professionally", "work", "working", "industry", "industries", "relevant", "proven", "total", "overall", "combined", "cumulative",
+  "hands", "hands-on", "solid", "strong", "extensive", "deep", "broad", "practical", "progressive", "progressively", "successful",
+  "record", "expertise", "exp", "full", "time", "full-time", "both", "in-depth", "direct", "real", "world", "real-world",
+  "experienced", "large", "large-scale", "complex", "fast-paced", "dynamic", "diverse", "various", "multiple", "different",
+  "high-growth", "innovative", "modern", "leading", "top", "major", "global", "international", "cross-functional",
+  "customer-facing", "client-facing", "data-driven", "tools", "products", "teams", "solutions", "projects", "systems", "services",
+  "applications", "environments", "environment", "companies", "company", "organisations", "organizations", "businesses", "settings",
+  "roles", "role", "positions", "position", "functions", "field", "fields", "space", "sector", "sectors", "area", "areas", "domain",
+  "domains", "level", "scale", "capacity", "capacities", "setting",
+  "der", "die", "das", "den", "dem", "ein", "eine", "einer", "einem", "eines", "berufliche", "beruflicher", "beruflichen",
+  "langjährige", "langjähriger", "langjährigen", "mehrjährige", "mehrjähriger", "mehrjährigen", "umfassende", "umfassender",
+  "umfassenden", "fundierte", "fundierter", "fundierten", "praktische", "praktischer", "praktischen", "relevante", "relevanter",
+  "relevanten", "insgesamt", "mehr", "über", "le", "la", "les", "l", "un", "une", "plus", "professionnelle", "professionnelles",
+  "el", "los", "las", "una", "profesional", "más", "profissional", "mais", "il", "lo", "gli", "professionale", "più", "het", "een",
+]);
+/** Verbs that follow "years" without saying what the years are of: "8 years building…", "experience delivering…". */
+const VERB_SKIP = new Set([
+  "building", "leading", "delivering", "driving", "creating", "helping", "using", "applying", "supporting", "turning", "working",
+  "running", "shipping", "making", "doing", "growing", "owning", "bringing", "spent", "spending", "gained", "gaining",
+]);
+
+interface YearsClaim {
+  /** Not a claim about experience: "two years ago", "5 years old". */
+  skip: boolean;
+  /** "3 years in a row", "a 3-year roadmap": a length of time, so what follows is not what the years are of. */
+  loose: boolean;
+  /** "a 10-year career", "12-jähriger Erfahrung": an adjective form that is still about experience. */
+  aboutExperience: boolean;
+  /** "nearly 10 years". */
+  approx: boolean;
+  /** Words naming what the years are of: "B2B SaaS", "Acme". Empty for a total. */
+  scope: string[];
+  /** Where the claim's words end. */
+  end: number;
+}
+
+/** What a "10 years of …" figure claims: how much, and of what. */
+function readYearsClaim(text: string, n: Num): YearsClaim {
+  let at = n.end;
+  let adjectival = false;
+  const word = YEARS_WORD_RE.exec(text.slice(at, at + 48));
+  if (word) {
+    at += word[0].length;
+    adjectival = word[1] === "-" || /^j(?:ä|ae)hrig/iu.test(word[2]);
+  }
+  const after = text.slice(at, at + 48);
+  const approx = APPROX_BEFORE.test(text.slice(Math.max(0, n.index - 32), n.index));
+  const base = { approx, scope: [] as string[], end: at, aboutExperience: false };
+  if (NOT_TENURE_AFTER.test(after)) return { ...base, skip: true, loose: true };
+  if (adjectival || DURATION_AFTER.test(after)) {
+    const next = /^[\s'’]*(\p{L}+)/u.exec(after)?.[1]?.toLowerCase() ?? "";
+    return { ...base, skip: false, loose: true, aboutExperience: adjectival && EXPERIENCE_WORDS.has(next) };
+  }
+  let rest = text.slice(at, at + 160);
+  const cut = /[,;:!?()[\]{}|\n•–—]|\.(?=\s|$)|\s[-/&+]\s/u.exec(rest);
+  if (cut) rest = rest.slice(0, cut.index);
+  const scope: string[] = [];
+  let end = at;
+  let lead = true;
+  let read = 0;
+  for (const m of rest.matchAll(/[\p{L}\p{N}][\p{L}\p{N}+#.-]*/gu)) {
+    if (++read > 8) break;
+    const w = m[0].replace(/[.-]+$/u, "");
+    const low = w.toLowerCase();
+    if (SCOPE_STOP.has(low)) break;
+    // "11 years turning ideas into products": a verb straight after the years describes the work, it does not limit it.
+    if (lead && (VERB_SKIP.has(low) || /ing$/u.test(low))) break;
+    if (EXPERIENCE_WORDS.has(low)) lead = true;
+    else if (SCOPE_PREP.has(low) || VERB_SKIP.has(low)) lead = false;
+    else if (!SCOPE_SKIP.has(low) && !/^\d+$/u.test(low)) {
+      scope.push(w);
+      lead = false;
+      end = at + (m.index ?? 0) + w.length;
+      if (scope.length === 4) break;
     }
   }
-  if (Number.isFinite(first) && Number.isFinite(last)) known.spanYears = Math.max(0, last - first);
+  return { ...base, skip: false, loose: false, scope, end };
+}
+
+/** A word as compared in a years claim: case and accents folded, cut to five letters ("analytics" = "analyst"). */
+function scopeKey(w: string): string {
+  const s = w.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
+  if (s.length > 5) return s.slice(0, 5);
+  return s.length >= 4 && s.endsWith("s") ? s.slice(0, -1) : s;
+}
+
+const wordKeys = (text: string): Set<string> => new Set((text.match(/[\p{L}\p{N}+#]+/gu) ?? []).filter((w) => w.length >= 2).map(scopeKey));
+const covers = (words: Set<string>, keys: string[]) => keys.every((k) => words.has(k));
+
+interface Tenure {
+  /** Months of dated work, overlaps counted once (0 when no role is dated). */
+  months: number;
+  /** Each dated role: its months and the words of its title, employer, place and text. */
+  roles: Array<{ span: Span; words: Set<string> }>;
+  /** The years the profile itself states, with the words of the sentence they are in. */
+  stated: Array<{ value: number; tenure: boolean; words: Set<string> }>;
+}
+
+function buildTenure(profile: MasterProfile, body: string, now: Date): Tenure {
+  const roles = profile.experience.flatMap((x) => {
+    const span = roleSpan(x, now);
+    return span ? [{ span, words: wordKeys([x.title, x.company, x.location, x.description, ...x.bullets].join("\n")) }] : [];
+  });
+  const stated: Tenure["stated"] = [];
+  for (const line of body.split(/\n+|(?<=[.!?;])\s+/u)) {
+    const nums = [...extractNumbers(line), ...spelledNumbers(line), ...wordFigures(line)].filter((n) => n.years);
+    for (const n of nums) {
+      const claim = readYearsClaim(line, n);
+      if (!claim.skip) stated.push({ value: n.value, tenure: !claim.loose || claim.aboutExperience, words: wordKeys(line) });
+    }
+  }
+  return { months: unionMonths(roles.map((r) => r.span)), roles, stated };
+}
+
+/**
+ * A claim of years of experience the profile does not back. A total ("8 years
+ * of experience") needs the role dates or the profile's own statement; a
+ * claim about something ("10 years of B2B SaaS", "5 years at Acme") needs
+ * that too, from the roles that mention it or a sentence of the profile.
+ */
+function yearsFlag(f: Fragment, n: Num, tenure: Tenure): Flag | null {
+  const claim = readYearsClaim(f.text, n);
+  if (claim.skip) return null;
+  const least = claim.approx ? n.value - 1 : n.value;
+  const need = claim.approx ? (n.value - 1) * 12 : n.value * 12 - 6;
+  const said = /^\p{L}/u.test(n.raw) ? n.raw : `${n.raw} years`;
+  const stated = (keys: string[]) => tenure.stated.some((s) => s.tenure && s.value >= least && covers(s.words, keys));
+  if (!(tenure.months > 0 && tenure.months >= need) && !stated([])) {
+    return {
+      severity: "high",
+      type: "unverified_metric",
+      location: f.location,
+      text: n.raw,
+      reason: tenure.months > 0
+        ? `“${said}” is more than the ${yearsText(tenure.months)} your profile's role dates add up to.`
+        : `“${said}” can't be checked: your profile has no dated experience.`,
+      suggestion: "Correct the number of years or add the missing roles and dates to your profile.",
+    };
+  }
+  if (claim.loose || claim.scope.length === 0) return null;
+  const keys = [...new Set(claim.scope.flatMap((w) => [...wordKeys(w)]))];
+  if (keys.length === 0 || stated(keys)) return null;
+  const months = unionMonths(tenure.roles.filter((r) => covers(r.words, keys)).map((r) => r.span));
+  if (months >= need) return null;
+  const what = claim.scope.join(" ");
+  return {
+    severity: "medium",
+    type: "unverified_metric",
+    location: f.location,
+    text: n.raw,
+    reason: months > 0
+      ? `Your roles that mention “${what}” add up to ${yearsText(months)}, not ${said}.`
+      : `None of your dated roles mention “${what}”, so “${f.text.slice(n.index, claim.end).trim()}” can't be checked.`,
+    suggestion: "State your total years of experience instead, or add the roles and dates behind this figure to your profile.",
+  };
+}
+
+/* ------------------------- the profile's figures ------------------------- */
+
+interface ProfileKnown extends Known {
+  /** Each role's own figures, by role id, with a name for messages. */
+  roles: Map<string, { name: string; known: Known }>;
+  /** Figures of everything but the roles (summary, skills, projects, education…) and every date's year. */
+  shared: Known;
+  tenure: Tenure;
+}
+
+const PROFILE_CACHE = new Map<string, ProfileKnown>();
+
+function knownNumbers(profile: MasterProfile, text: string, now: Date): ProfileKnown {
+  const c = profile.contact;
+  const key = JSON.stringify([now.getFullYear(), now.getMonth(), c.phone, c.location, c.links, profileDates(profile), profile.experience.map((x) => x.id)]);
+  const hit = PROFILE_CACHE.get(`${key}|${text}`);
+  if (hit) return hit;
+  const known = buildKnownNumbers(profile, text, now);
+  if (PROFILE_CACHE.size >= 8) PROFILE_CACHE.delete(PROFILE_CACHE.keys().next().value as string);
+  PROFILE_CACHE.set(`${key}|${text}`, known);
   return known;
+}
+
+function buildKnownNumbers(profile: MasterProfile, text: string, now: Date): ProfileKnown {
+  const strip = (t: string) => withoutContactDetails(t, profile.contact);
+  const withDates = (known: Known, t: string): Known => {
+    for (const d of profileDates(profile)) for (const y of d.match(YEAR_RE) ?? []) known.plain.add(+y);
+    for (const m of t.matchAll(DATE_YEAR_RE)) known.plain.add(+(m[1] ?? m[2]));
+    return known;
+  };
+  const body = strip(text);
+  const sharedText = strip(profileToPlainText({ ...profile, experience: [], rawText: "" }));
+  const roles = new Map(
+    profile.experience.map((x) => [
+      x.id,
+      {
+        name: [x.title, x.company].map((s) => s.trim()).filter(Boolean).join(" at ") || "another role",
+        known: knownFromText(strip([x.title, x.company, x.location, x.description, ...x.bullets].join("\n"))),
+      },
+    ]),
+  );
+  return { ...withDates(knownFromText(body), body), roles, shared: withDates(knownFromText(sharedText), sharedText), tenure: buildTenure(profile, body, now) };
+}
+
+/** The other role a figure comes from, when the profile gives it there and neither in this role nor outside the roles. */
+function otherRole(known: ProfileKnown, roleId: string, n: Num): string | null {
+  const own = known.roles.get(roleId);
+  if (!own || isKnown(own.known, n) || isKnown(known.shared, n)) return null;
+  for (const [id, r] of known.roles) if (id !== roleId && isKnown(r.known, n)) return r.name;
+  return null;
 }
 
 /** Product names whose version follows them: "Python 3", "Windows 11", "Office 365", "Industry 4.0". */
@@ -640,42 +1018,51 @@ function aboutCandidate(text: string, n: Num): boolean {
   return words.some(({ w, at }) => at >= from && at < to && (w === "I" || !/^\p{Lu}{2,}$/u.test(w)) && FIRST_PERSON.has(w.toLowerCase()));
 }
 
-function numberFlags(fragments: Fragment[], known: Known, posting?: Known): Flag[] {
+function numberFlags(fragments: Fragment[], known: ProfileKnown, posting?: Known): Flag[] {
   const flags: Flag[] = [];
   for (const f of fragments) {
     for (const n of figuresIn(f.text)) {
-      // Years of experience are checked against the years the profile states and the span of
-      // its dates, never against an unrelated figure ("12 dashboards" does not back "12 years").
-      if (!n.years && isKnown(known, n)) continue;
-      // A fact the posting gives about the employer, not a claim about the candidate.
-      if (posting && isKnown(posting, n) && !aboutCandidate(f.text, n)) continue;
-      if (n.years) {
-        if (known.years.has(n.value) || (known.spanYears > 0 && n.value <= known.spanYears + 1)) continue;
-        flags.push({
-          severity: "high",
-          type: "unverified_metric",
-          location: f.location,
-          text: n.raw,
-          reason: known.spanYears > 0
-            ? `“${n.raw} years” is more than the ${known.spanYears} years your profile's dates cover.`
-            : `“${n.raw} years” can't be checked: your profile has no dated experience.`,
-          suggestion: "Correct the number of years or add the missing roles and dates to your profile.",
-        });
-        continue;
-      }
-      if (isVersion(f.text, n)) continue;
       // A duration in days, weeks or months ("a 6-month contract") is often worked out from the dates: rate it like a bare number.
       const duration = n.unit === "d" || n.unit === "wk" || n.unit === "mo";
       const small = (n.bare || duration) && n.value <= 10 && Number.isInteger(n.value);
+      // A small number of people ("a team of 8") is a claim about the candidate's reach, not a detail.
+      const minor = small && !aboutPeople(f.text, n);
+      // Years of experience are checked against the role dates and what the profile states,
+      // never against an unrelated figure ("12 dashboards" does not back "12 years").
+      if (!n.years && isKnown(known, n)) {
+        // In a role, a figure from another role of the profile is moved, not backed.
+        const elsewhere = f.roleId && !n.vague ? otherRole(known, f.roleId, n) : null;
+        if (elsewhere) {
+          flags.push({
+            severity: minor ? "low" : "medium",
+            type: "unverified_metric",
+            location: f.location,
+            text: n.raw,
+            reason: `“${n.raw}” is in your profile under ${elsewhere}, not under this role.`,
+            suggestion: "Keep the figure with the role it belongs to, or remove it here.",
+          });
+        }
+        continue;
+      }
+      // A fact the posting gives about the employer, not a claim about the candidate.
+      if (posting && isKnown(posting, n) && !aboutCandidate(f.text, n)) continue;
+      if (n.years) {
+        const flag = yearsFlag(f, n, known.tenure);
+        if (flag) flags.push(flag);
+        continue;
+      }
+      if (isVersion(f.text, n)) continue;
       const strong = !duration && (n.kind !== "plain" || !n.bare || n.value >= 1000);
       const typed = n.kind !== "plain" || n.unit !== "";
       const currencies = otherCurrencies(known, n);
       flags.push({
-        severity: small ? "low" : strong ? "high" : "medium",
+        severity: n.vague ? "medium" : minor ? "low" : small ? "medium" : strong ? "high" : "medium",
         type: "unverified_metric",
         location: f.location,
         text: n.raw,
-        reason: currencies
+        reason: n.vague
+          ? `No figure in your profile backs “${n.raw}”.`
+          : currencies
           ? `Your profile gives this amount in ${currencies.join(" / ")}, not in ${n.currency}.`
           : typed && known.plain.has(n.value)
           ? `Your profile mentions ${n.value.toLocaleString("en-US")}, but not “${n.raw}”.`
@@ -833,6 +1220,154 @@ function factFlags(resume: ResumeDoc, profile: MasterProfile, locs: ResumeLocati
   return flags;
 }
 
+/* ---------------------- the headline's title and the addressee ---------------------- */
+
+/** Words that raise a title's level: "Senior", "Lead", "Head of", "Director", "Leiter"… */
+const RANK_WORDS = new Set([
+  "senior", "sr", "snr", "lead", "principal", "staff", "head", "director", "chief", "vp", "svp", "vice", "president", "founder",
+  "cofounder", "co-founder", "leiter", "leiterin", "directeur", "directrice", "jefe", "jefa", "directora", "direttore", "direttrice",
+  "hoofd", "diretor", "diretora",
+]);
+const TITLE_STOP = new Set(["and", "of", "the", "for", "in", "at", "a", "an", "und", "für", "de", "du", "des", "la", "le", "et", "y", "e", "di", "en", "van"]);
+/** Ranks written short: "Sr." is "Senior", "VP" is "Vice President". */
+const RANK_SHORT: Record<string, string[]> = {
+  sr: ["senior"], snr: ["senior"], vp: ["vice president"], svp: ["senior", "vice president"], "co-founder": ["cofounder"],
+};
+
+/** The ranks a title gives, each with the words it is written in: "Sr. VP of Sales" gives senior (Sr) and vice president (VP). */
+function rankTerms(text: string): { term: string; raw: string }[] {
+  const words = text.normalize("NFKC").match(/\p{L}[\p{L}-]*/gu) ?? [];
+  const out: { term: string; raw: string }[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const low = words[i].toLowerCase();
+    // "Vice President" is one rank; "President" alone is a higher one.
+    if (low === "vice" && words[i + 1]?.toLowerCase() === "president") {
+      out.push({ term: "vice president", raw: `${words[i]} ${words[i + 1]}` });
+      i++;
+    } else if (RANK_SHORT[low]) {
+      for (const term of RANK_SHORT[low]) out.push({ term, raw: words[i] });
+    } else if (RANK_WORDS.has(low)) {
+      out.push({ term: low, raw: words[i] });
+    }
+  }
+  return out;
+}
+
+/** The title part of a headline: "Senior Data Analyst | SQL, Tableau" gives "Senior Data Analyst". */
+const headlineTitle = (headline: string) => headline.split(/\s*[|·•,;:]\s*|\s[-–—/]\s/u)[0]?.trim() ?? "";
+
+/**
+ * The headline's title must be one the profile backs: a rank none of the
+ * candidate's titles has ("Senior", "Head of") is a promotion they never had,
+ * and a title word found nowhere in the profile ("Data Scientist" for an
+ * analyst) is a role they have not shown.
+ */
+function headlineFlags(resume: ResumeDoc, profile: MasterProfile, profileText: string, keywords: JobKeyword[]): Flag[] {
+  const title = headlineTitle(resume.contact.headline);
+  if (!title) return [];
+  const words = (title.match(/[\p{L}\p{N}][\p{L}\p{N}+#.&'’-]*/gu) ?? []).map((w) => w.replace(/[.'’-]+$/u, ""));
+  // A rank is held only through a title: "senior stakeholders" in the summary is not one.
+  const held = new Set(rankTerms([profile.contact.headline, ...profile.experience.map((x) => x.title)].join("\n")).map((r) => r.term));
+  const anywhere = wordKeys(profileText);
+  // Job keywords in the headline are judged by the keyword rules (gapFlags), not twice.
+  const keywordWords = wordKeys(keywords.map((k) => k.term).join("\n"));
+  const within = (w: string, set: Set<string>) => [...wordKeys(w)].every((k) => set.has(k));
+  const flags: Flag[] = [];
+  const ranks = [...new Set(rankTerms(title).filter((r) => !held.has(r.term)).map((r) => r.raw))];
+  if (ranks.length) {
+    flags.push({
+      severity: "high",
+      type: "unsupported_claim",
+      location: "Headline",
+      text: ranks[0],
+      reason: `None of the titles in your profile is ${quoteList(ranks)}: the headline claims a level you have not held.`,
+      suggestion: "Use a title you have held, or the posting's title only if you have held it at that level.",
+    });
+  }
+  const unknown = words.filter((w) => {
+    const low = w.toLowerCase();
+    return !RANK_WORDS.has(low) && !TITLE_STOP.has(low) && /\p{L}/u.test(w) && !within(w, anywhere) && !within(w, keywordWords);
+  });
+  if (unknown.length) {
+    flags.push({
+      severity: "medium",
+      type: "unsupported_claim",
+      location: "Headline",
+      text: unknown.join(" "),
+      reason: `Your profile does not mention ${quoteList(unknown)}, so the headline's title is not one it shows.`,
+      suggestion: "Use your own title, or the posting's title only if you have held it.",
+    });
+  }
+  return flags;
+}
+
+/**
+ * Words that address a letter without naming anyone. Stems ("recruit…",
+ * "Bewerb…") start a word; the others are whole words, so "Sheeran" and
+ * "Sirois" are names, not "heer" and "sir".
+ */
+const GENERIC_ADDRESSEE = new RegExp(
+  "(?<!\\p{L})(?:hiring|recruit|talent|human\\s+resources|team|committee|personal|bewerb|equip[oae]|selecci[oó]n|selectie|recrutamento|manager|department|office)" +
+    "|(?<!\\p{L})(?:people|hr|panel|sir|madam|madame|whom\\s+it\\s+may\\s+concern|damen|herren|monsieur|messieurs|responsable|señor|señora|señores|gentili|signor|spettabile|heer|mevrouw|senhor|senhora)(?!\\p{L})",
+  "iu",
+);
+/** A name compared whole, accents and case aside: "Johnston" is not "Johnson". */
+const nameKey = (w: string) => w.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/['’]s$/u, "");
+/** Salutations and honorifics before a name: "Dear Ms.", "Sehr geehrte Frau", "Bonjour Madame". */
+const SALUTATION = new Set([
+  "dear", "hello", "hi", "greetings", "to", "attention", "attn", "sehr", "geehrte", "geehrter", "geehrtes", "liebe", "lieber", "hallo",
+  "guten", "tag", "bonjour", "cher", "chère", "estimado", "estimada", "estimados", "estimadas", "hola", "gentile", "gentili", "egregio",
+  "caro", "cara", "beste", "geachte", "prezado", "prezada", "olá", "mr", "mrs", "ms", "mx", "miss", "dr", "prof", "herr", "frau",
+  "m", "mme", "mlle", "sr", "sra", "srta", "sig", "sigra", "dhr", "mevr", "the", "and",
+]);
+
+/** The names a greeting or recipient line gives: "Dear Ms. Patel," gives ["Patel"]; "Dear Hiring Team," none. */
+function addresseeNames(text: string): string[] {
+  const line = text.replace(/[,:!]\s*$/u, "").trim();
+  if (!line || GENERIC_ADDRESSEE.test(line)) return [];
+  return (line.match(/\p{L}[\p{L}'’-]*/gu) ?? []).filter((w) => !SALUTATION.has(w.toLowerCase()) && /^\p{Lu}/u.test(w));
+}
+
+/**
+ * The person a letter is addressed to must be named in the posting: a made-up
+ * "Dear Ms. Patel" is the first thing a recruiter reads. A generic greeting
+ * ("Dear Hiring Team") is always fine. Without the posting's text nothing is judged.
+ */
+function addresseeFlags(letter: CoverLetter, posting: string): Flag[] {
+  if (!posting.trim()) return [];
+  const said = wordKeys(posting);
+  const missing = (words: string[]) => words.filter((n) => ![...wordKeys(n)].every((k) => said.has(k)));
+  const postingNames = new Set((posting.match(/\p{L}[\p{L}'’-]*/gu) ?? []).map(nameKey));
+  const unnamed = (names: string[]) => names.filter((n) => !postingNames.has(nameKey(n)));
+  const flags: Flag[] = [];
+  const named = new Set<string>();
+  for (const [field, value] of [["recipient", letter.recipientName], ["greeting", letter.greeting]] as const) {
+    const names = unnamed(addresseeNames(value)).filter((n) => !named.has(n.toLowerCase()));
+    if (names.length === 0) continue;
+    names.forEach((n) => named.add(n.toLowerCase()));
+    flags.push({
+      severity: "high",
+      type: "unsupported_claim",
+      location: `Cover letter › ${field}`,
+      text: names.join(" "),
+      reason: `The posting does not name ${quoteList(names)}: the letter is addressed to someone it may have made up.`,
+      suggestion: "Address the letter to the hiring team, or to the person the posting names.",
+    });
+  }
+  const role = letter.recipientTitle.trim();
+  if (role && !GENERIC_ADDRESSEE.test(role) && missing(role.match(/\p{L}[\p{L}'’-]*/gu) ?? []).some((w) => !TITLE_STOP.has(w.toLowerCase()))) {
+    flags.push({
+      severity: "medium",
+      type: "unsupported_claim",
+      location: "Cover letter › recipient title",
+      text: role,
+      reason: `The posting does not mention “${role}”.`,
+      suggestion: "Leave the recipient's title out unless the posting gives it.",
+    });
+  }
+  return flags;
+}
+
 /* ------------------------------- skills ----------------------------- */
 
 interface SkillContext {
@@ -934,11 +1469,19 @@ function skillContext(profile: MasterProfile, profileText: string, opts: Integri
 
 const isOwnSkill = (s: string, ctx: SkillContext) => ctx.own.has(phraseKey(s)) || ctx.confirmed.some((c) => samePhrase(c, s));
 
-/** A job keyword the profile does not back: no match, not in the profile text, not confirmed. */
-const isGap = (k: JobKeyword, ctx: SkillContext) =>
-  (ctx.status.get(k.id) ?? "missing") === "missing" &&
-  findKeyword(ctx.profileIdx, k).count === 0 &&
-  !ctx.confirmed.some((c) => samePhrase(c, k.term));
+/**
+ * A job keyword the profile does not back: not in the profile text as it is
+ * now, not confirmed by the candidate, and not judged "supported" by the AI
+ * from other wording. That judgement holds for a skill or a duty, never for a
+ * name: "Power BI" is not backed by "Tableau". A match stored with an
+ * application is looked up again, so one made with a variant that is no
+ * longer accepted, or against an older profile, does not count.
+ */
+function isGap(k: JobKeyword, ctx: SkillContext): boolean {
+  if (findKeyword(ctx.profileIdx, k).count > 0) return false;
+  if (ctx.confirmed.some((c) => samePhrase(c, k.term))) return false;
+  return (ctx.status.get(k.id) ?? "missing") !== "supported" || productLikeKeyword(k);
+}
 
 /** Runs of words in a skills item that no keyword found in it accounts for. */
 function uncoveredRuns(item: string, hits: JobKeyword[]): Array<{ text: string; toks: Tok[] }> {
@@ -1029,15 +1572,14 @@ function skillFlags(resume: ResumeDoc, ctx: SkillContext, locs: ResumeLocations)
 
 function gapFlags(fragments: Fragment[], ctx: SkillContext): Flag[] {
   const flags: Flag[] = [];
-  const gaps = ctx.keywords.filter((k) => (ctx.status.get(k.id) ?? "missing") === "missing");
-  if (gaps.length === 0 || ctx.status.size === 0) return flags;
+  if (ctx.status.size === 0) return flags;
+  const gaps = ctx.keywords.filter((k) => isGap(k, ctx));
+  if (gaps.length === 0) return flags;
   for (const f of fragments) {
     if (!f.text.trim()) continue;
     const idx = indexText(f.titleExempt ? maskTitle(f.text, ctx.title) : f.text);
     for (const k of gaps) {
       if (findKeyword(idx, k).count === 0) continue;
-      // Deterministic matching said the profile lacks it; double-check against the profile itself.
-      if (findKeyword(ctx.profileIdx, k).count > 0) continue;
       const soft = k.category === "soft_skill" || k.category === "responsibility" || k.category === "qualification";
       flags.push({
         severity: soft ? "medium" : "high",
@@ -1061,8 +1603,8 @@ function resumeFragments(resume: ResumeDoc, locs: ResumeLocations): Fragment[] {
   ];
   resume.experience.forEach((x, n) => {
     const base = locs.experience[n];
-    if (x.description.trim()) out.push({ location: at(base, "description"), text: x.description });
-    x.bullets.forEach((b, i) => out.push({ location: at(base, `bullet ${i + 1}`), text: b }));
+    if (x.description.trim()) out.push({ location: at(base, "description"), text: x.description, roleId: x.id });
+    x.bullets.forEach((b, i) => out.push({ location: at(base, `bullet ${i + 1}`), text: b, roleId: x.id }));
   });
   resume.projects.forEach((p, n) => {
     const base = locs.projects[n];
@@ -1082,12 +1624,13 @@ function resumeFragments(resume: ResumeDoc, locs: ResumeLocations): Fragment[] {
 
 export function checkIntegrity(resume: ResumeDoc, profile: MasterProfile, opts: IntegrityOptions = {}): IntegrityFlag[] {
   const profileText = profileToPlainText(profile);
-  const known = knownNumbers(profile, profileText, opts.currentYear ?? new Date().getFullYear());
+  const known = knownNumbers(profile, profileText, today(opts));
   const ctx = skillContext(profile, profileText, opts);
   const locs = resumeLocations(resume);
   const fragments = resumeFragments(resume, locs);
   return finish([
     ...factFlags(resume, profile, locs),
+    ...headlineFlags(resume, profile, profileText, opts.keywords ?? []),
     ...numberFlags(fragments, known),
     ...skillFlags(resume, ctx, locs),
     ...gapFlags(fragments, ctx),
@@ -1096,12 +1639,12 @@ export function checkIntegrity(resume: ResumeDoc, profile: MasterProfile, opts: 
 
 export function checkCoverLetterIntegrity(letter: CoverLetter, profile: MasterProfile, opts: IntegrityOptions = {}): IntegrityFlag[] {
   const profileText = profileToPlainText(profile);
-  const known = knownNumbers(profile, profileText, opts.currentYear ?? new Date().getFullYear());
+  const known = knownNumbers(profile, profileText, today(opts));
   const postingText = [opts.jobTitle ?? "", opts.jobText ?? ""].join("\n").trim();
   const posting = postingText ? memoKnown(`posting|${postingText}`, () => knownFromText(postingText)) : undefined;
   const ctx = skillContext(profile, profileText, opts);
   const fragments = letter.paragraphs
     .map((text, i): Fragment => ({ location: `Cover letter › paragraph ${i + 1}`, text, titleExempt: true }))
     .filter((f) => f.text.trim());
-  return finish([...numberFlags(fragments, known, posting), ...gapFlags(fragments, ctx)], "letter");
+  return finish([...addresseeFlags(letter, postingText), ...numberFlags(fragments, known, posting), ...gapFlags(fragments, ctx)], "letter");
 }

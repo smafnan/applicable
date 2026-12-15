@@ -1,14 +1,15 @@
 /** Server-side request plumbing shared by the AI routes. */
 import type { z } from "zod";
-import { HEADER_API_KEY, HEADER_ENGINE, HEADER_LOCAL_MODEL, HEADER_MODEL, type ApiErrorBody, type StatusResponse, type StreamEvent } from "@/lib/api-types";
+import { HEADER_API_KEY, HEADER_ENGINE, HEADER_GPT_MODEL, HEADER_LOCAL_MODEL, HEADER_MODEL, type ApiErrorBody, type StatusResponse, type StreamEvent } from "@/lib/api-types";
 import { createClaudeCliLlm } from "@/lib/ai/claude-cli";
+import { createCodexCliLlm } from "@/lib/ai/codex-cli";
 import { createAnthropicLlm, toErrorBody, type Llm } from "@/lib/ai/llm";
 import { createOllamaLlm } from "@/lib/ai/ollama";
 import type { StepContext } from "@/lib/ai/pipeline";
 import { AI_MODELS, DEFAULT_AI_MODEL, ENGINE_CHOICES, type EngineChoice } from "@/lib/types";
 import { accessCodeRequired, checkAccess, jsonError } from "./access";
 import { MB, readJsonBody, RequestError } from "./body";
-import { claudePlanState, defaultLocalModel, localEnginesAllowed, localEnginesStatus, ollamaState } from "./local-engines";
+import { chatgptPlanState, claudePlanState, defaultLocalModel, localEnginesAllowed, localEnginesStatus, ollamaState } from "./local-engines";
 
 const isModel = (id: string | null | undefined): id is string => !!id && AI_MODELS.some((m) => m.id === id);
 
@@ -19,7 +20,7 @@ export function defaultModel(): string {
 
 const NOT_THIS_COMPUTER: ApiErrorBody = {
   code: "engine_unavailable",
-  message: "Your Claude plan and local models can only be used when Applicable runs on your own computer. Here, add a Claude API key in Settings.",
+  message: "Your Claude or ChatGPT plan and local models can only be used when Applicable runs on your own computer. Here, add a Claude API key in Settings.",
 };
 
 function claudeModel(req: Request): string {
@@ -52,6 +53,22 @@ async function planLlm(req: Request): Promise<Llm | ApiErrorBody> {
   return createClaudeCliLlm({ model: claudeModel(req), bin: claude.bin });
 }
 
+/** The user's ChatGPT plan, through Codex on this computer. Only a model from Codex's own list is ever asked for. */
+async function gptLlm(req: Request): Promise<Llm | ApiErrorBody> {
+  const codex = await chatgptPlanState();
+  if (!codex.installed || !codex.bin) {
+    return { code: "engine_unavailable", message: "Codex was not found on this computer. Install it with “npm install -g @openai/codex” and sign in with your ChatGPT account, or pick another engine in Settings." };
+  }
+  if (!codex.signedIn) {
+    return { code: "engine_unavailable", message: "Codex on this computer is not signed in with ChatGPT. In Settings, choose Sign in with ChatGPT, then try again." };
+  }
+  const asked = req.headers.get(HEADER_GPT_MODEL)?.trim();
+  if (asked && !codex.models.some((m) => m.id === asked)) {
+    return { code: "engine_unavailable", message: `Your ChatGPT plan does not offer the model “${asked.slice(0, 80)}”. Pick another model in Settings.` };
+  }
+  return createCodexCliLlm({ model: asked || null, bin: codex.bin });
+}
+
 /** A model on this computer, through Ollama. Only an installed model is ever asked for. */
 async function localLlm(req: Request): Promise<Llm | ApiErrorBody> {
   const ollama = await ollamaState();
@@ -82,7 +99,7 @@ async function localLlm(req: Request): Promise<Llm | ApiErrorBody> {
 /**
  * The engine for this request. Settings names one, or "auto": an API key if
  * there is one (the user's, then the server's), else the Claude plan of this
- * computer, else a local model.
+ * computer, else its ChatGPT plan, else a local model.
  */
 export async function resolveLlm(req: Request): Promise<Llm | ApiErrorBody> {
   const asked = req.headers.get(HEADER_ENGINE)?.trim().toLowerCase();
@@ -91,11 +108,13 @@ export async function resolveLlm(req: Request): Promise<Llm | ApiErrorBody> {
   if (choice === "api" || (choice === "auto" && hasKey)) return apiLlm(req);
   if (!localEnginesAllowed(req)) return choice === "auto" ? apiLlm(req) : NOT_THIS_COMPUTER;
   if (choice === "claude-plan") return planLlm(req);
+  if (choice === "chatgpt-plan") return gptLlm(req);
   if (choice === "local") return localLlm(req);
   if ((await claudePlanState()).signedIn) return planLlm(req);
+  if ((await chatgptPlanState()).signedIn) return gptLlm(req);
   const ollama = await ollamaState();
   if (ollama.running && ollama.models.length) return localLlm(req);
-  return { code: "no_api_key", message: "No AI engine is ready yet. Open Settings to use your Claude plan, a local model or an API key." };
+  return { code: "no_api_key", message: "No AI engine is ready yet. Open Settings to use your Claude or ChatGPT plan, a local model or an API key." };
 }
 
 /** What the browser is told about how this server can reach a model. */
@@ -107,7 +126,7 @@ export async function statusFor(req: Request): Promise<StatusResponse> {
   };
   // What this computer has installed is told only to this computer's own page
   // (and, where an access code is set, only with the code).
-  if (localEnginesAllowed(req) && !checkAccess(req)) body.local = localEnginesStatus(await claudePlanState(), await ollamaState());
+  if (localEnginesAllowed(req) && !checkAccess(req)) body.local = localEnginesStatus(...(await Promise.all([claudePlanState(), ollamaState(), chatgptPlanState()])));
   return body;
 }
 

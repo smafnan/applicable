@@ -43,7 +43,7 @@ export async function POST(req: Request): Promise<Response> {
       if (needsPages && llm.reads?.pdf === false) {
         return jsonError({
           code: "unsupported_file",
-          message: "This PDF is a scan without selectable text, which the local model cannot read. Upload a PDF with selectable text or a Word file, paste the text, or switch to Claude in Settings.",
+          message: `This PDF is a scan without selectable text, which ${llm.engine === "chatgpt-plan" ? "the ChatGPT engine" : "the local model"} cannot read. Upload a PDF with selectable text or a Word file, paste the text, or switch to Claude in Settings.`,
         });
       }
       input = {

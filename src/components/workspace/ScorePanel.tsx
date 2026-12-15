@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, Check, ChevronDown, CircleAlert, Plus, ShieldCheck, X } from "lucide-react";
 import { Button, Callout, Progress, RegisterMark, ScoreRing, Tooltip, scoreLabel, scoreTone, toast, type RegisterState } from "@/components/ui";
-import type { AtsCategory, AtsCheck, AtsReport, IntegrityFlag, JobKeyword, KeywordCoverage, KeywordMatch } from "@/lib/types";
+import type { AtsCategory, AtsCheck, AtsReport, AuditState, IntegrityFlag, JobKeyword, KeywordCoverage, KeywordMatch } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const CATEGORY_LABEL: Record<AtsCategory, { label: string; hint: string }> = {
@@ -85,6 +85,8 @@ export interface ScorePanelProps {
   keywords: JobKeyword[];
   matches: KeywordMatch[];
   flags: IntegrityFlag[];
+  /** Whether the AI fact-check of this CV finished; "incomplete" means only the rule checks ran. */
+  aiCheck?: AuditState;
   onDismissFlag: (flag: IntegrityFlag) => void;
   /** Add a usable keyword to the CV's skills section. */
   onAddSkill: (term: string) => void;
@@ -92,7 +94,7 @@ export interface ScorePanelProps {
   onConfirmSkill: (keyword: JobKeyword) => void;
 }
 
-export function ScorePanel({ report, baseline, keywords, matches, flags, onDismissFlag, onAddSkill, onConfirmSkill }: ScorePanelProps) {
+export function ScorePanel({ report, baseline, keywords, matches, flags, aiCheck, onDismissFlag, onAddSkill, onConfirmSkill }: ScorePanelProps) {
   const [showPassed, setShowPassed] = useState(false);
   const status = useMemo(() => new Map(matches.map((m) => [m.keywordId, m.status])), [matches]);
   const byId = useMemo(() => new Map(keywords.map((k) => [k.id, k])), [keywords]);
@@ -130,6 +132,11 @@ export function ScorePanel({ report, baseline, keywords, matches, flags, onDismi
           <p className="text-xs leading-relaxed text-ink-muted">
             Every claim is compared with your profile. Check these before you send: fix the text, or dismiss a flag if it is true.
           </p>
+          {aiCheck === "incomplete" ? (
+            <p className="text-xs leading-relaxed font-semibold text-attention-ink">
+              The AI fact-check did not finish, so only the automatic checks ran. Other lines may still go beyond your profile.
+            </p>
+          ) : null}
           <ul className="space-y-2">
             {flags.map((flag) => (
               <li key={flag.id} className={cn("rounded-card border p-3", flag.severity === "high" ? "border-gap-line bg-gap-soft" : "border-attention-line bg-attention-soft")}>
@@ -149,6 +156,11 @@ export function ScorePanel({ report, baseline, keywords, matches, flags, onDismi
             ))}
           </ul>
         </Section>
+      ) : aiCheck === "incomplete" ? (
+        <Callout variant="warning" title="Partly checked">
+          The automatic checks of numbers, dates and skills found nothing, but the AI fact-check did not finish, so the wording was not checked
+          line by line. Read the CV against your profile before you send it, or regenerate it.
+        </Callout>
       ) : (
         <Callout variant="success" icon={<ShieldCheck aria-hidden="true" className="size-[1.125rem]" />} title="Accuracy check passed">
           Nothing in this CV goes beyond the facts in your profile.

@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { LocalEnginesStatus } from "@/lib/api-types";
-import { engineOptions, formatModelSize, localModelOptions, localOption, planOption, usageLine } from "./engines";
+import { chatgptOption, engineOptions, formatModelSize, gptModelOptions, localModelOptions, localOption, planOption, usageLine } from "./engines";
 
 const model = { name: "qwen3.5:9b", sizeBytes: 6_600_000_000, parameters: "9B", vision: true };
-const local = (over: { plan?: Partial<LocalEnginesStatus["claudePlan"]>; ollama?: Partial<LocalEnginesStatus["ollama"]> } = {}): LocalEnginesStatus => ({
+const local = (
+  over: { plan?: Partial<LocalEnginesStatus["claudePlan"]>; gpt?: Partial<LocalEnginesStatus["chatgptPlan"]>; ollama?: Partial<LocalEnginesStatus["ollama"]> } = {},
+): LocalEnginesStatus => ({
   claudePlan: { installed: true, signedIn: true, plan: "max", usage: null, ...over.plan },
+  chatgptPlan: { installed: true, signedIn: true, models: [{ id: "gpt-6.2-sol", name: "GPT-6.2-Sol" }], ...over.gpt },
   ollama: { running: true, models: [model], defaultModel: model.name, ...over.ollama },
 });
 
@@ -45,17 +48,45 @@ describe("localOption", () => {
   });
 });
 
+describe("chatgptOption", () => {
+  const gpt = (over: Partial<LocalEnginesStatus["chatgptPlan"]> = {}) => local({ gpt: over }).chatgptPlan;
+
+  it("is ready when Codex is signed in with ChatGPT, and says it counts toward the plan's limits", () => {
+    const o = chatgptOption(gpt(), "");
+    expect(o).toMatchObject({ value: "chatgpt-plan", ready: true, status: { text: "Ready", tone: "matched" } });
+    expect(o.description).toContain("usage limits");
+    expect(o.description).not.toMatch(/free|unlimited/i);
+  });
+
+  it("points to the sign-in button when signed out, and to the install when missing", () => {
+    expect(chatgptOption(gpt({ signedIn: false, models: [] }), "")).toMatchObject({ ready: false, status: { text: "Signed out" }, description: expect.stringContaining("Sign in with ChatGPT") });
+    expect(chatgptOption(gpt({ installed: false, signedIn: false, models: [] }), "")).toMatchObject({ ready: false, status: { text: "Not installed" }, description: expect.stringContaining("npm install -g @openai/codex") });
+    expect(chatgptOption(gpt(), "gpt-retired")).toMatchObject({ ready: false, status: { text: "Model missing" } });
+  });
+
+  it("offers Codex's default first, then the plan's models", () => {
+    expect(gptModelOptions(gpt().models).map((o) => o.value)).toEqual(["auto", "gpt-6.2-sol"]);
+    expect(gptModelOptions([])[0]).toMatchObject({ value: "auto", label: "Codex default" });
+  });
+});
+
 describe("engineOptions", () => {
-  it("lists automatic first and says what it would use, in the server's order", () => {
-    const [auto, ...rest] = engineOptions(local(), { apiKey: "", serverKey: false, localModel: "" });
-    expect(rest.map((o) => o.value)).toEqual(["claude-plan", "local", "api"]);
+  const none = { apiKey: "", serverKey: false, localModel: "" };
+
+  it("lists automatic first, the plans next and the local model last, and says what automatic would use", () => {
+    const [auto, ...rest] = engineOptions(local(), none);
+    expect(rest.map((o) => o.value)).toEqual(["claude-plan", "chatgpt-plan", "api", "local"]);
     expect(auto).toMatchObject({ value: "auto", ready: true, status: { text: "Picks: Claude plan" } });
-    expect(engineOptions(local(), { apiKey: "sk-ant-x", serverKey: false, localModel: "" })[0].status.text).toBe("Picks: Claude API key");
-    expect(engineOptions(local({ plan: { signedIn: false } }), { apiKey: "", serverKey: false, localModel: "" })[0].status.text).toBe("Picks: Model on this computer");
+    expect(engineOptions(local(), { ...none, apiKey: "sk-ant-x" })[0].status.text).toBe("Picks: Claude API key");
+    expect(engineOptions(local({ plan: { signedIn: false } }), none)[0].status.text).toBe("Picks: ChatGPT plan");
+    expect(engineOptions(local({ plan: { signedIn: false }, gpt: { signedIn: false, models: [] } }), none)[0].status.text).toBe("Picks: Model on this computer");
   });
 
   it("says so when nothing is ready", () => {
-    const [auto] = engineOptions(local({ plan: { installed: false, signedIn: false }, ollama: { running: false, models: [], defaultModel: null } }), { apiKey: "", serverKey: false, localModel: "" });
+    const [auto] = engineOptions(
+      local({ plan: { installed: false, signedIn: false }, gpt: { installed: false, signedIn: false, models: [] }, ollama: { running: false, models: [], defaultModel: null } }),
+      none,
+    );
     expect(auto).toMatchObject({ ready: false, status: { text: "Nothing ready yet", tone: "attention" } });
   });
 });

@@ -233,6 +233,7 @@ function Wizard() {
         options,
         baselineScore: baseline,
         notes: result.notes.join("\n"),
+        aiCheck: result.aiCheck,
       };
       useAppStore.getState().addApplication(app);
       void flushAppStore();

@@ -4,7 +4,7 @@
  * "supported", and only with a quote that really is in the profile.
  */
 import type { JobKeyword, KeywordMatch, MasterProfile } from "@/lib/types";
-import { findKeyword, indexText, snippetAround } from "./match";
+import { findKeyword, indexText, productLikeKeyword, snippetAround } from "./match";
 import { isNoSpaceChar, textWidth, wordLength } from "./normalize";
 import { profileToPlainText } from "./text";
 
@@ -120,13 +120,16 @@ export function isVerbatimQuote(quote: string, text: string): boolean {
 /**
  * Combine deterministic matches with the AI's semantic judgement. The AI can
  * upgrade a gap to "supported" only with verified quoted evidence; it can
- * never downgrade or invent an exact match.
+ * never downgrade or invent an exact match. Nor can it upgrade a name
+ * (productLikeKeyword), whatever category it was given: "Power BI" is shown by
+ * "Power BI", not by "Tableau".
  */
-export function mergeMatches(deterministic: KeywordMatch[], ai: KeywordMatch[], profile: MasterProfile): KeywordMatch[] {
+export function mergeMatches(deterministic: KeywordMatch[], ai: KeywordMatch[], profile: MasterProfile, keywords: readonly JobKeyword[] = []): KeywordMatch[] {
   const text = profileToPlainText(profile);
   const byId = new Map(ai.map((m) => [m.keywordId, m]));
+  const names = new Set(keywords.filter((k) => productLikeKeyword(k)).map((k) => k.id));
   return deterministic.map((d) => {
-    if (d.status !== "missing") return d;
+    if (d.status !== "missing" || names.has(d.keywordId)) return d;
     const a = byId.get(d.keywordId);
     if (a && a.status !== "missing" && isVerbatimQuote(a.evidence, text)) {
       return { keywordId: d.keywordId, status: "supported", evidence: a.evidence.replace(/\s+/g, " ").trim() };

@@ -23,7 +23,7 @@ function contents(data: AppData, own: boolean): string {
  * whatever the key order.
  */
 function restoredSettings(settings: Settings): string {
-  const { apiKey: _apiKey, accessCode: _accessCode, engine: _engine, localModel: _localModel, ...rest } = settings;
+  const { apiKey: _apiKey, accessCode: _accessCode, engine: _engine, localModel: _localModel, gptModel: _gptModel, ...rest } = settings;
   const sorted = (_key: string, value: unknown) =>
     value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value;
   return JSON.stringify(rest, sorted);

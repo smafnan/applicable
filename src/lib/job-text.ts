@@ -17,6 +17,7 @@ export function analysisText(analysis: JobAnalysis): string {
     ...analysis.companyValues,
     analysis.yearsExperience,
     analysis.education,
+    analysis.hiringContact,
     ...analysis.keywords.map((k) => k.evidence),
   ]
     .filter((x): x is string => typeof x === "string" && x.trim().length > 0)

@@ -55,10 +55,11 @@ describe("AI status", () => {
 
   describe("on the user's own computer, where the Claude plan and a local model can be used", () => {
     const noKey: StatusResponse = { ...serverWithKey, serverKey: false };
-    const here = (claude: boolean, models: string[] | null): StatusResponse => ({
+    const here = (claude: boolean, models: string[] | null, gpt = false): StatusResponse => ({
       ...noKey,
       local: {
         claudePlan: { installed: true, signedIn: claude, plan: claude ? "max" : null, usage: null },
+        chatgptPlan: { installed: true, signedIn: gpt, models: gpt ? [{ id: "gpt-6.2-sol", name: "GPT-6.2-Sol" }] : [] },
         ollama: { running: models !== null, models: (models ?? []).map((name) => ({ name, sizeBytes: 1, parameters: "", vision: false })), defaultModel: models?.[0] ?? null },
       },
     });
@@ -83,6 +84,16 @@ describe("AI status", () => {
       const wantsKey = status(here(true, ["qwen3.5:9b"]), { engine: "api" });
       expect(wantsKey).toMatchObject({ ready: false, needsKey: true, needsEngine: false });
       expect(missingSetup(wantsKey)).toBe("key");
+    });
+
+    it("the ChatGPT plan comes after the Claude plan and before a local model, with a model from its own list", () => {
+      expect(status(here(true, ["qwen3.5:9b"], true))).toMatchObject({ ready: true, engine: "claude-plan" });
+      expect(status(here(false, ["qwen3.5:9b"], true))).toMatchObject({ ready: true, engine: "chatgpt-plan", keySource: null });
+      expect(status(here(false, ["qwen3.5:9b"], false))).toMatchObject({ ready: true, engine: "local" });
+      expect(status(here(true, null, true), { engine: "chatgpt-plan" })).toMatchObject({ ready: true, engine: "chatgpt-plan" });
+      expect(status(here(true, null, false), { engine: "chatgpt-plan" })).toMatchObject({ ready: false, needsEngine: true });
+      expect(status(here(true, null, true), { engine: "chatgpt-plan", gptModel: "gpt-retired" })).toMatchObject({ ready: false, needsEngine: true });
+      expect(status(here(true, null, true), { engine: "chatgpt-plan", gptModel: "gpt-6.2-sol" })).toMatchObject({ ready: true });
     });
 
     it("elsewhere, a choice made for another computer counts as automatic", () => {

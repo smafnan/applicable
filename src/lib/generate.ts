@@ -3,6 +3,7 @@
  * cover letter against the tailored CV. Shared by the new-application wizard
  * and the workspace's "Regenerate".
  */
+import type { AiCheck } from "@/lib/ai-check";
 import { api, isAbort } from "@/lib/api-client";
 import { ApiError, type ApiErrorBody } from "@/lib/api-types";
 import { resumeLocations } from "@/lib/ats/locations";
@@ -30,7 +31,10 @@ export interface GenerateResult {
   coverLetter?: CoverLetter;
   /** Flags for the documents that were (re)written. */
   integrity: IntegrityFlag[];
+  /** Notes about the CV (what was tailored, and why); set only when the CV was written. */
   notes: string[];
+  /** Whether the AI fact-check finished, for each document that was written. */
+  aiCheck: AiCheck;
   /**
    * Set when the CV was written but the cover letter failed. The CV is kept;
    * the letter can be tried again on its own.
@@ -65,7 +69,7 @@ const about = (doc: "resume" | "letter", flags: IntegrityFlag[]): IntegrityFlag[
 
 export async function generateDocuments(args: GenerateArgs): Promise<GenerateResult> {
   const { profile, analysis, matches, options, design, parts, signal, onProgress } = args;
-  const result: GenerateResult = { integrity: [], notes: [] };
+  const result: GenerateResult = { integrity: [], notes: [], aiCheck: {} };
   let resume = args.resume;
 
   if (parts.resume) {
@@ -78,6 +82,7 @@ export async function generateDocuments(args: GenerateArgs): Promise<GenerateRes
     result.resume = tailored.resume;
     result.integrity.push(...about("resume", tailored.integrity));
     result.notes = tailored.notes;
+    result.aiCheck.resume = tailored.audit;
   }
 
   if (parts.letter && resume) {
@@ -88,7 +93,8 @@ export async function generateDocuments(args: GenerateArgs): Promise<GenerateRes
       );
       result.coverLetter = letter.coverLetter;
       result.integrity.push(...about("letter", letter.integrity));
-      result.notes = [...result.notes, ...(letter.notes ?? [])];
+      // The letter's own state is shown with the letter; its notes do not go with the CV's.
+      result.aiCheck.letter = letter.audit;
     } catch (err) {
       // Without a new CV there is nothing to keep; a cancelled run is not a failure.
       if (!result.resume || signal?.aborted || isAbort(err)) throw err;
@@ -151,7 +157,13 @@ export function applyRegenerated(
       resume: resume && result.resume ? result.resume : app.resume,
       coverLetter: letter && result.coverLetter ? result.coverLetter : app.coverLetter,
       integrity: mergeIntegrity(app.integrity, fresh, { resume, letter }, app.resume),
-      notes: result.notes.length ? result.notes.join("\n") : app.notes,
+      // The notes are about the CV: a new letter alone leaves them as they are.
+      notes: resume ? result.notes.join("\n") : app.notes,
+      aiCheck: {
+        ...app.aiCheck,
+        ...(resume ? { resume: result.aiCheck.resume } : {}),
+        ...(letter ? { letter: result.aiCheck.letter } : {}),
+      },
     },
     kept,
   };

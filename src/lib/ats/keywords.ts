@@ -89,7 +89,7 @@ function locate(idx: TextIndex, raw: RawKeyword): Draft | null {
   );
   let chosen = term;
   let rest = variants;
-  let hit = findKeyword(idx, { term, variants, category });
+  let hit = findKeyword(idx, { term, variants, category, looseVariants: true });
   if (hit.count === 0) {
     const opening = lineOpeningName(idx.text, term, category);
     if (!opening) return null;
@@ -98,7 +98,7 @@ function locate(idx: TextIndex, raw: RawKeyword): Draft | null {
   if (hit.exactCount === 0) {
     // The posting uses another form: make the posting's own wording the term.
     for (const v of variants) {
-      const alt = findKeyword(idx, { term: v, variants: [term, ...variants.filter((x) => x !== v)], category });
+      const alt = findKeyword(idx, { term: v, variants: [term, ...variants.filter((x) => x !== v)], category, looseVariants: true });
       if (alt.exactCount > 0) {
         chosen = v;
         rest = [term, ...variants.filter((x) => x !== v)];
@@ -141,7 +141,7 @@ export function finalizeKeywords(
     }
     if (RANK[d.importance] > RANK[same.importance]) same.importance = d.importance;
     if (!same.evidence) same.evidence = d.evidence;
-    const again = findKeyword(idx, { term: same.term, variants: same.variants, category: same.category });
+    const again = findKeyword(idx, { term: same.term, variants: same.variants, category: same.category, looseVariants: true });
     // A name found only at the head of a line keeps the count it was found with.
     if (again.count > 0) {
       same.count = again.count;

@@ -55,6 +55,7 @@ describe("the dashboard's Connect Claude step", () => {
       serverKey: false,
       local: {
         claudePlan: { installed: true, signedIn, plan: signedIn ? "max" : null, usage: null },
+        chatgptPlan: { installed: false, signedIn: false, models: [] },
         ollama: { running: true, models: models.map((name) => ({ name, sizeBytes: 1, parameters: "", vision: false })), defaultModel: models[0] ?? null },
       },
     });
@@ -62,7 +63,7 @@ describe("the dashboard's Connect Claude step", () => {
     expect(step("", "", here(false, ["qwen3.5:9b"]))).toEqual({ done: true, text: "Drafting with a model on this computer. Nothing leaves it, and no account is needed.", cta: null });
     expect(step("", "", here(false, []))).toEqual({
       done: false,
-      text: "Choose how Applicable reads postings and drafts for you: your Claude plan, a model on this computer, or an API key.",
+      text: "Choose how Applicable reads postings and drafts for you: your Claude or ChatGPT plan, a model on this computer, or an API key.",
       cta: "Choose an engine",
     });
     expect(step("", "", { ...here(true, []), accessCodeRequired: true })).toMatchObject({ done: false, text: "This app is protected by an access code. Enter the code you were given in Settings.", cta: "Enter access code" });

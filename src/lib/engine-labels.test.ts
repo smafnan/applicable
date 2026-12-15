@@ -8,6 +8,7 @@ const server = (plan: string | null, model: string | null): StatusResponse => ({
   defaultModel: "claude-opus-5-5",
   local: {
     claudePlan: { installed: true, signedIn: !!plan, plan, usage: null },
+    chatgptPlan: { installed: false, signedIn: false, models: [] },
     ollama: { running: !!model, models: model ? [{ name: model, sizeBytes: 1, parameters: "9B", vision: true }] : [], defaultModel: model },
   },
 });
@@ -30,6 +31,12 @@ describe("engineLine", () => {
     expect(engineLine({ ...base, ready: false, needsAccessCode: true, engine: "api" })).toBe("Enter access code");
     expect(engineLine({ ...base, ready: false, needsKey: true, engine: null })).toBe("Add an API key");
     expect(engineLine({ ...base, ready: false, engine: null })).toBe("Choose an AI engine");
+  });
+
+  it("names the ChatGPT plan, and says how long it usually takes", () => {
+    expect(engineLine({ ...base, engine: "chatgpt-plan" })).toBe("ChatGPT plan");
+    expect(waitNote("generating", "chatgpt-plan")).toMatch(/^This usually takes two to three minutes./);
+    expect(waitNote("analyzing", "chatgpt-plan")).toBe("This usually takes under a minute.");
   });
 
   it("stays neutral while the status is unknown", () => {

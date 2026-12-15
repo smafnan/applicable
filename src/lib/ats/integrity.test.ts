@@ -79,9 +79,9 @@ describe("skills entries and project technologies (finding 7)", () => {
   const figma = kw("Figma", "tool");
   const gaps = [kw("Power BI", "tool"), kw("Tableau", "tool"), kw("Snowflake", "tool"), kw("GraphQL", "tool")];
   const ks = [figma, ...gaps];
-  // Figma is supported by a quote the AI pass found; the others are gaps.
+  // The candidate marked Figma "I have this"; the others are gaps.
   const matches: KeywordMatch[] = [
-    { keywordId: figma.id, status: "supported", evidence: "prototyped the checkout flow" },
+    { keywordId: figma.id, status: "supported", evidence: "Figma" },
     ...gaps.map((k): KeywordMatch => ({ keywordId: k.id, status: "missing", evidence: "" })),
   ];
   const p = makeProfile({
@@ -89,6 +89,7 @@ describe("skills entries and project technologies (finding 7)", () => {
     skills: ["Sketch", "Prototyping", "Docker"],
     technologies: ["React", "Storybook"],
   });
+  p.confirmedSkills = ["Figma"];
   const opts = { keywords: ks, matches, currentYear: YEAR };
   const skillFlags = (entries: string[]) =>
     checkIntegrity(cvWith(p, (r) => { r.skills = [{ id: "sk_1", name: "Tools", skills: entries }]; }), p, opts)
@@ -134,6 +135,31 @@ describe("skills entries and project technologies (finding 7)", () => {
     expect(tf?.reason).toContain("“Terraform”");
     expect(tf?.reason).not.toContain("Sketch");
     expect(flags).toHaveLength(2);
+  });
+
+  it("does not take a tool the AI judged supported from other wording", () => {
+    // Stored before names were kept out of the AI's judgement: "Tableau" was "supported" by a Power BI line.
+    const tableau = kw("Tableau", "hard_skill");
+    const withPowerBi = makeProfile({ bullets: ["Built Power BI dashboards for the sales team"] });
+    const stored: KeywordMatch[] = [{ keywordId: tableau.id, status: "supported", evidence: "Built Power BI dashboards for the sales team" }];
+    const flags = checkIntegrity(
+      cvWith(withPowerBi, (r) => { r.skills = [{ id: "sk_1", name: "Tools", skills: ["Tableau"] }]; }),
+      withPowerBi,
+      { keywords: [{ ...tableau, evidence: "Experience with Tableau or similar tools" }], matches: stored, currentYear: YEAR },
+    );
+    expect(flags.map((f) => [f.text, f.severity])).toEqual([["Tableau", "high"]]);
+  });
+
+  it("does not take a match stored with a variant that names another tool", () => {
+    const tableau = kw("Tableau", "tool", ["Power BI"]);
+    const withPowerBi = makeProfile({ skills: ["Power BI"] });
+    const stored: KeywordMatch[] = [{ keywordId: tableau.id, status: "variant", evidence: "Power BI" }];
+    const flags = checkIntegrity(
+      cvWith(withPowerBi, (r) => { r.summary = "Analyst who builds Tableau dashboards for sales leaders."; }),
+      withPowerBi,
+      { keywords: [tableau], matches: stored, currentYear: YEAR },
+    );
+    expect(flags.map((f) => [f.location, f.text])).toContainEqual(["Summary", "Tableau"]);
   });
 
   it("still flags a gap or an invented skill written on its own", () => {
@@ -342,8 +368,12 @@ describe("posting facts and the job title (finding 10)", () => {
     expect(checkCoverLetterIntegrity(l, p, opts)).toEqual([]);
     const withSuffix = { ...opts, jobTitle: "Senior React Engineer (m/w/d)" };
     expect(checkCoverLetterIntegrity(letter(["I am applying for the Senior React Engineer role."]), p, withSuffix)).toEqual([]);
+    // In the CV headline the job title is still a claim about the candidate: a rank and a role the profile does not show.
     const cv = cvWith(p, (r) => { r.contact.headline = "Senior React Engineer"; });
-    expect(checkIntegrity(cv, p, opts)).toEqual([]);
+    expect(checkIntegrity(cv, p, opts).map((f) => [f.type, f.text, f.severity])).toEqual([
+      ["unsupported_claim", "Senior", "high"],
+      ["unsupported_claim", "Engineer", "medium"],
+    ]);
   });
 
   it("still flags the gap keyword outside the job title", () => {
@@ -352,8 +382,8 @@ describe("posting facts and the job title (finding 10)", () => {
     expect(flags.map((f) => [f.type, f.text, f.severity])).toEqual([["unsupported_skill", "React", "high"]]);
     expect(checkCoverLetterIntegrity(letter(["I am applying for the Senior React Engineer role."]), p, { ...opts, jobTitle: undefined })).toHaveLength(1);
     const headline = cvWith(p, (r) => { r.contact.headline = "React Expert"; });
-    expect(checkIntegrity(headline, p, opts).map((f) => [f.location, f.text])).toEqual([["Headline", "React"]]);
-    const summary = cvWith(p, (r) => { r.contact.headline = "Senior React Engineer"; r.summary = "Designer moving into React."; });
+    expect(checkIntegrity(headline, p, opts).map((f) => [f.location, f.text])).toEqual([["Headline", "React"], ["Headline", "Expert"]]);
+    const summary = cvWith(p, (r) => { r.contact.headline = "Product Designer"; r.summary = "Designer moving into React."; });
     expect(checkIntegrity(summary, p, opts).map((f) => [f.location, f.text])).toEqual([["Summary", "React"]]);
   });
 });
@@ -686,5 +716,254 @@ describe("changed facts: one location per field", () => {
       ["Projects › Atlas (3) › bullet 1", "40"],
       ["Projects › Atlas (2) › bullet 1", "40"],
     ]);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Years of what: "10 years of B2B SaaS" needs roles that show it      */
+/* ------------------------------------------------------------------ */
+
+describe("what a number of years is of", () => {
+  const NOW = new Date(2026, 11, 1);
+  function twoRoles(): MasterProfile {
+    const p = makeProfile();
+    p.experience = [
+      {
+        id: "exp_a", title: "Product Designer", company: "Cloudly", location: "London", description: "B2B SaaS for finance teams",
+        startDate: "Jan 2023", endDate: "Present", bullets: ["Redesigned the billing flow"],
+      },
+      {
+        id: "exp_b", title: "Graphic Designer", company: "Printworks", location: "Leeds", description: "Print and packaging studio",
+        startDate: "Jan 2015", endDate: "Dec 2022", bullets: ["Designed packaging for 40 retail brands"],
+      },
+    ];
+    return p;
+  }
+  const flagsFor = (p: MasterProfile, summary: string) =>
+    checkIntegrity(cvWith(p, (r) => { r.summary = summary; }), p, { now: NOW }).filter((f) => f.type === "unverified_metric");
+
+  it("accepts a total the role dates cover, whatever words surround it", () => {
+    const p = twoRoles(); // 12 years in all
+    for (const s of [
+      "Designer with 11 years of experience.",
+      "Designer with 11+ years of professional experience since 2015.",
+      "Designer with 11 years’ experience and a love of clear interfaces.",
+      "Designer with nearly 12 years of experience.",
+      "Over a decade of design experience.",
+      "Designer with 11 years of experience turning complex B2B tools into simple flows.",
+    ]) {
+      expect(flagsFor(p, s), s).toEqual([]);
+    }
+  });
+
+  it("flags years of something the roles that mention it do not cover", () => {
+    const p = twoRoles();
+    const flags = flagsFor(p, "Product designer with 10 years of B2B SaaS experience.");
+    expect(flags.map((f) => [f.text, f.severity])).toEqual([["10", "medium"]]);
+    expect(flags[0].reason).toContain("B2B SaaS");
+    expect(flags[0].reason).toContain("4 years");
+    expect(flagsFor(p, "Designer with 9 years at Printworks.").map((f) => f.text)).toEqual(["9"]);
+    expect(flagsFor(p, "Designer with 5 years in fintech.").map((f) => f.reason)).toEqual([
+      "None of your dated roles mention “fintech”, so “5 years in fintech” can't be checked.",
+    ]);
+    expect(flagsFor(p, "A decade of B2B SaaS design.").map((f) => [f.text, f.severity])).toEqual([["A decade", "medium"]]);
+  });
+
+  it("accepts years of something the roles or the profile's own words back", () => {
+    const p = twoRoles();
+    for (const s of [
+      "Designer with 4 years of B2B SaaS experience.",
+      "Designer with 8 years at Printworks.",
+      "Designer with 7 years in packaging design.",
+      "Designer with 11 years of experience as a designer.",
+      "Designer with 3 years in London.",
+    ]) {
+      expect(flagsFor(p, s), s).toEqual([]);
+    }
+    p.summary = "Designer with 10 years in B2B SaaS, counting freelance work.";
+    expect(flagsFor(p, "Designer with 10 years in B2B SaaS.")).toEqual([]);
+  });
+
+  it("checks years written as words, and more than the dates cover is still serious", () => {
+    const p = twoRoles();
+    expect(flagsFor(p, "Designer with eight years of experience.")).toEqual([]);
+    const flags = flagsFor(p, "Designer with fifteen years of experience.");
+    expect(flags.map((f) => [f.text, f.severity])).toEqual([["fifteen", "high"]]);
+    expect(flags[0].reason).toContain("12 years");
+    expect(flagsFor(p, "Designer with two decades of experience.").map((f) => f.severity)).toEqual(["high"]);
+  });
+
+  it("does not read a point or length of time as experience", () => {
+    const p = twoRoles();
+    for (const s of [
+      "Moved into product design three years ago.",
+      "Won the studio award 3 years in a row.",
+      "Owned a 3-year product roadmap.",
+    ]) {
+      expect(flagsFor(p, s), s).toEqual([]);
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Figures per role, numbers written as words, multipliers and sizes   */
+/* ------------------------------------------------------------------ */
+
+describe("figures belong to their own role", () => {
+  function twoRoles(): MasterProfile {
+    const p = makeProfile();
+    p.summary = "Led design teams of 6 across two studios.";
+    p.experience = [
+      {
+        id: "exp_a", title: "Design Lead", company: "Cloudly", location: "", description: "",
+        startDate: "2021", endDate: "Present", bullets: ["Grew activation by 35%", "Hired 4 designers"],
+      },
+      {
+        id: "exp_b", title: "Designer", company: "Printworks", location: "", description: "",
+        startDate: "2016", endDate: "2020", bullets: ["Cut print waste by 18%", "Served 2,500 retail clients"],
+      },
+    ];
+    return p;
+  }
+
+  it("flags a figure moved from one role to another, and names the role", () => {
+    const p = twoRoles();
+    const r = cvWith(p, (d) => { d.experience[0].bullets = ["Grew activation by 35% and cut waste by 18%"]; });
+    const flags = checkIntegrity(r, p, { currentYear: YEAR });
+    expect(flags.map((f) => [f.text, f.severity])).toEqual([["18%", "medium"]]);
+    expect(flags[0].reason).toBe("“18%” is in your profile under Designer at Printworks, not under this role.");
+  });
+
+  it("accepts figures from the role itself, from outside the roles, and any figure in the summary", () => {
+    const p = twoRoles();
+    const r = cvWith(p, (d) => {
+      d.summary = "Designer who grew activation by 35% and cut print waste by 18%.";
+      d.experience[0].bullets = ["Led a team of 6 designers", "Grew activation by 35% in 2021"];
+    });
+    expect(checkIntegrity(r, p, { currentYear: YEAR })).toEqual([]);
+  });
+});
+
+describe("numbers written as words, multipliers and sizes", () => {
+  it("checks counts written as words, and a number of people more strictly", () => {
+    const p = makeProfile({ bullets: ["Mentored 3 junior designers", "Ran workshops in four cities"] });
+    expect(bulletFlags(p, ["Mentored three junior designers", "Ran workshops in four cities"])).toEqual([]);
+    const flags = bulletFlags(p, ["Mentored eight junior designers", "Ran workshops in six cities", "Led a team of 7"]);
+    expect(flags.map((f) => [f.text, f.severity])).toEqual(expect.arrayContaining([["eight", "medium"], ["7", "medium"], ["six", "low"]]));
+    expect(flags).toHaveLength(3);
+  });
+
+  it("checks doubled, tripled and halved against the profile's own figures", () => {
+    const p = makeProfile({ bullets: ["Grew sign-ups from 2,000 to 4,000 a month", "Cut support tickets from 300 to 150", "Raised conversion by 200%"] });
+    expect(bulletFlags(p, ["Doubled monthly sign-ups", "Halved support tickets", "Tripled conversion"])).toEqual([]);
+    const flags = bulletFlags(p, ["Quadrupled monthly sign-ups", "Doubled revenue twice as fast as planned"]);
+    expect(flags.map((f) => [f.text, f.severity])).toEqual([["Quadrupled", "high"]]);
+  });
+
+  it("checks 'thousands of' and 'millions of' against the profile's figures", () => {
+    const p = makeProfile({ bullets: ["Designed onboarding for 2,500 users"] });
+    expect(bulletFlags(p, ["Designed onboarding for thousands of users"])).toEqual([]);
+    const flags = bulletFlags(p, ["Designed onboarding for millions of users"]);
+    expect(flags.map((f) => [f.text, f.severity])).toEqual([["millions of", "medium"]]);
+    expect(bulletFlags(makeProfile({ bullets: ["Served millions of users"] }), ["Served thousands of users"])).toEqual([]);
+  });
+
+  it("does not read names and set phrases with double or triple as multipliers", () => {
+    const p = makeProfile();
+    const phrases = [
+      "Ran discovery with the Double Diamond method",
+      "Set up double-entry bookkeeping for the studio",
+      "Reported on the triple bottom line",
+      "Chose to double down on accessibility",
+      "Doubles as the studio's accessibility lead",
+    ];
+    expect(metrics(bulletFlags(p, phrases))).toEqual([]);
+    expect(metrics(bulletFlags(p, ["Revenue doubled as a result of the redesign"]))).toEqual(["doubled"]);
+  });
+
+  it("lets the posting's own decades back a letter about the employer, but not any other figure", () => {
+    const p = makeProfile(); // about 7 years of dated experience
+    const said = "Your team has built payroll tools for over a decade.";
+    const check = (posting: string) =>
+      checkCoverLetterIntegrity(letter([said]), p, { currentYear: YEAR, jobText: posting }).filter((f) => f.type === "unverified_metric");
+    expect(check("Northwind has built payroll tools for over a decade.")).toEqual([]);
+    expect(check("Northwind has 10 offices across Europe.").map((f) => [f.text, f.severity])).toEqual([["a decade", "high"]]);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* The headline's title and the person a letter is addressed to        */
+/* ------------------------------------------------------------------ */
+
+describe("the headline's title", () => {
+  const p = makeProfile({ summary: "Product designer for fintech apps." });
+  p.experience.push({ id: "exp_2", title: "Junior UX Designer", company: "Bright", location: "", description: "", startDate: "2016", endDate: "2019", bullets: [] });
+  const headline = (h: string) => checkIntegrity(cvWith(p, (r) => { r.contact.headline = h; }), p, { currentYear: YEAR });
+
+  it("accepts a title the profile shows, with specialisms after it", () => {
+    for (const h of ["Product Designer", "Product Designer | Fintech, UX", "UX Designer · Product Design", "Designer"]) {
+      expect(headline(h), h).toEqual([]);
+    }
+  });
+
+  it("flags a rank none of the titles has, and title words the profile never uses", () => {
+    expect(headline("Senior Product Designer").map((f) => [f.type, f.text, f.severity])).toEqual([["unsupported_claim", "Senior", "high"]]);
+    expect(headline("Head of Design | Fintech").map((f) => f.text)).toEqual(["Head"]);
+    expect(headline("Sr. Product Designer").map((f) => f.text)).toEqual(["Sr"]);
+    expect(headline("Data Scientist").map((f) => [f.text, f.severity])).toEqual([["Data Scientist", "medium"]]);
+    const own = makeProfile();
+    own.experience[0].title = "Senior Product Designer";
+    expect(checkIntegrity(cvWith(own, (r) => { r.contact.headline = "Senior Product Designer | Design Systems"; }), own, { currentYear: YEAR })).toEqual([]);
+  });
+
+  it("reads a rank written short as the same rank, and only titles hold one", () => {
+    const titled = (title: string, h: string, summary = "") => {
+      const q = makeProfile({ summary });
+      q.contact.headline = "";
+      q.experience[0].title = title;
+      return checkIntegrity(cvWith(q, (r) => { r.contact.headline = h; }), q, { currentYear: YEAR }).map((f) => f.text);
+    };
+    expect(titled("Sr. Product Designer", "Senior Product Designer")).toEqual([]);
+    expect(titled("Senior Product Designer", "Sr. Product Designer")).toEqual([]);
+    expect(titled("VP Design", "Vice President of Design")).toEqual([]);
+    expect(titled("Vice President, Design", "VP Design")).toEqual([]);
+    expect(titled("Vice President, Design", "President of Design")).toEqual(["President"]);
+    expect(titled("Product Designer", "Senior Product Designer", "Partnered with senior stakeholders across product.")).toEqual(["Senior"]);
+  });
+});
+
+describe("the person a letter is addressed to", () => {
+  const p = makeProfile();
+  const posting = "Product Designer at Northwind. Questions? Contact Priya Patel, Head of Design.";
+  const check = (l: Partial<CoverLetter>) =>
+    checkCoverLetterIntegrity({ ...emptyCoverLetter(), paragraphs: ["I design onboarding flows."], ...l }, p, { currentYear: YEAR, jobText: posting });
+
+  it("accepts the hiring team, or the person the posting names", () => {
+    for (const greeting of ["Dear Hiring Manager,", "Dear Northwind team,", "Dear Sir or Madam,", "Dear Ms. Patel,", "Dear Priya Patel,", "Sehr geehrte Damen und Herren,", ""]) {
+      expect(check({ greeting }), greeting).toEqual([]);
+    }
+    expect(check({ recipientName: "Priya Patel", recipientTitle: "Head of Design", greeting: "Dear Ms. Patel," })).toEqual([]);
+  });
+
+  it("flags a name or title the posting does not give", () => {
+    const flags = check({ recipientName: "John Smith", recipientTitle: "VP of Product", greeting: "Dear Mr. Smith," });
+    expect(flags.map((f) => [f.location, f.text, f.severity])).toEqual([
+      ["Cover letter › recipient", "John Smith", "high"],
+      ["Cover letter › recipient title", "VP of Product", "medium"],
+    ]);
+    expect(check({ greeting: "Dear Ms. Johnson," }).map((f) => [f.location, f.text])).toEqual([["Cover letter › greeting", "Johnson"]]);
+    expect(checkCoverLetterIntegrity({ ...emptyCoverLetter(), paragraphs: ["Hi."], greeting: "Dear Ms. Johnson," }, p, { currentYear: YEAR })).toEqual([]);
+  });
+
+  it("compares names whole, and reads a name that contains a generic word as a name", () => {
+    const named = (posting: string, greeting: string) =>
+      checkCoverLetterIntegrity({ ...emptyCoverLetter(), paragraphs: ["I design onboarding flows."], greeting }, p, { currentYear: YEAR, jobText: posting })
+        .map((f) => f.text);
+    expect(named("Contact Ann Johnston with questions.", "Dear Ms. Johnson,")).toEqual(["Johnson"]);
+    expect(named("Contact Ann Johnson with questions.", "Dear Ms. Johnson,")).toEqual([]);
+    expect(named("Send questions to José Núñez.", "Dear Mr. Nunez,")).toEqual([]);
+    expect(named("Send questions to Ann Johnson's team.", "Dear Mr. Sheeran,")).toEqual(["Sheeran"]);
+    expect(named("Send questions to Ann Johnson's team.", "Dear Ms. Sirois,")).toEqual(["Sirois"]);
+    expect(named("Send questions to Ann Johnson's team.", "Dear Ms. Johnson,")).toEqual([]);
   });
 });

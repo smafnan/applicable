@@ -43,19 +43,37 @@ cp .env.example .env.local   # optional, see below
 npm run dev                  # http://127.0.0.1:3000
 ```
 
-The app needs one AI engine. On your own computer there are three, and **Settings → What
-drafts for you** shows which are ready:
+The app needs one AI engine. On your own computer there are four, and **Settings → What
+drafts for you** shows which are ready. For the two plans, Settings has a **Sign in with
+Claude** or **Sign in with ChatGPT** button when the app is installed but signed out: it
+opens that app's own sign-in in a terminal window and your browser. Applicable never sees
+your password or login.
 
 | Engine | What it needs | Notes |
 | --- | --- | --- |
 | **Your Claude plan** | [Claude Code](https://claude.com/claude-code) installed and signed in with your Claude account (Pro or Max) | No API key. Drafting counts toward your plan's usage limits. The app starts Claude Code with every tool switched off and refuses to draft if it cannot confirm that. |
+| **Your ChatGPT plan** | OpenAI's [Codex](https://github.com/openai/codex) (`npm install -g @openai/codex`) signed in with your ChatGPT account | No API key. Drafting counts toward your plan's usage limits. Codex cannot read PDF pages, so a scanned CV needs another engine. See the note below. |
 | **A model on this computer** | [Ollama](https://ollama.com) running with a model pulled | Nothing leaves the computer and no account is needed. Slower and less exact. See [docs/local-models.md](docs/local-models.md). |
 | **Claude API key** | A key from console.anthropic.com, in Settings or as `ANTHROPIC_API_KEY` | Billed per use. The only engine on a hosted deployment. |
 
 Left on **Automatic**, the app uses an API key if there is one, then your Claude plan,
-then a local model. The first two engines are offered only when the app is opened on the
-computer it runs on, which is why `npm run dev` and `npm start` listen on `127.0.0.1`
-only. They are switched off on hosting platforms.
+then your ChatGPT plan, then a local model. The plans and the local model are offered only
+when the app is opened on the computer it runs on, which is why `npm run dev` and
+`npm start` listen on `127.0.0.1` only. They are switched off on hosting platforms.
+
+**How the ChatGPT plan is limited.** Each call runs `codex exec` once, in an empty
+folder with a read-only sandbox, without your own Codex settings, rules, connectors or web
+search, and with every optional feature that adds a tool switched off. Codex's newer
+models keep some tools that no setting removes: a code tool, a tool that starts a helper
+agent, and calls that ask you or message you. In our tests the code tool failed because
+the program that runs code is switched off; a helper started under the same limits could
+not run code or read a file, and wrote nothing; and the ask and message calls were accepted, but
+nobody is there to answer them in a `codex exec` run. The app tells the model it has no
+tools. It stops the call and keeps nothing as soon as Codex reports or logs any step
+other than thinking and writing the answer, such as a failed tool call or waiting for a
+helper. Codex does not report the start of a helper, so a helper that only writes text
+is not caught; it uses some of your plan. GPT-5.6-Luna has no helper tool: choose it
+under **ChatGPT model** in Settings if you want none at all.
 
 | Variable | Purpose |
 | --- | --- |
@@ -63,8 +81,9 @@ only. They are switched off on hosting platforms.
 | `APP_ACCESS_CODE` | Recommended on a public deployment with a server key: users must enter this code before the server key is used. Also required reading if you bind the app to more than `127.0.0.1`. |
 | `APPLICABLE_MODEL` | Default Claude model (`claude-opus-5-5` if unset). Users can pick another in Settings. |
 | `APPLICABLE_DISABLE_FALLBACKS` | Set to `1` to turn off the automatic fallback model used when a request is declined. |
-| `APPLICABLE_LOCAL_ENGINES` | Set to `0` to switch off the Claude plan and local model engines. |
+| `APPLICABLE_LOCAL_ENGINES` | Set to `0` to switch off the Claude plan, ChatGPT plan and local model engines. |
 | `APPLICABLE_CLAUDE_BIN` | Path to the Claude Code program, if it is not on `PATH`. |
+| `APPLICABLE_CODEX_BIN` | Path to the Codex program, if it is not found in the npm install (on Windows, the `codex.exe` inside it). |
 | `APPLICABLE_OLLAMA_URL`, `APPLICABLE_LOCAL_MODEL`, `APPLICABLE_LOCAL_MAX_CONTEXT` | Local model settings, see [docs/local-models.md](docs/local-models.md). |
 
 Deploy anywhere that runs Next.js (Node runtime). Drafting requests stream for up to a
@@ -77,7 +96,7 @@ on the drafting routes).
 src/lib/types.ts            data contracts (Zod): profile, CV, cover letter, job analysis, application
 src/lib/ats/                deterministic engine: tokenising, synonym/variant matching, keyword
                             finalising, profile matching, ATS scoring, integrity checks
-src/lib/ai/                 the three engines behind one interface (API, Claude plan, local model),
+src/lib/ai/                 the four engines behind one interface (API, Claude plan, ChatGPT plan, local model),
                             prompts, output schemas and the drafting pipeline
 src/lib/ingest/             job-posting fetch + HTML extraction, CV file parsing (PDF/DOCX/text)
 src/lib/design/             design spec, ten presets, fonts, CSS variables

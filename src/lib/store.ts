@@ -347,7 +347,7 @@ export function serializeBackup(data: AppData, exportedAt: string = new Date().t
     kind: "backup",
     version: STORE_VERSION,
     exportedAt,
-    data: { ...selectData(data), settings: { ...data.settings, apiKey: "", accessCode: "", engine: "auto", localModel: "" } },
+    data: { ...selectData(data), settings: { ...data.settings, apiKey: "", accessCode: "", engine: "auto", localModel: "", gptModel: "" } },
   };
   return JSON.stringify(backup, null, 2);
 }
@@ -772,8 +772,8 @@ export function createAppStore(options: AppStoreOptions): AppStore {
     importData: (json) => {
       const parsed = parseBackup(json);
       if (!parsed.ok) return parsed;
-      const { apiKey, accessCode, engine, localModel } = get().settings;
-      set({ ...parsed.data, settings: { ...parsed.data.settings, apiKey, accessCode, engine, localModel } });
+      const { apiKey, accessCode, engine, localModel, gptModel } = get().settings;
+      set({ ...parsed.data, settings: { ...parsed.data.settings, apiKey, accessCode, engine, localModel, gptModel } });
       return { ok: true };
     },
 

@@ -185,6 +185,31 @@ describe("tailorResume", () => {
     const res = await tailorResume({ llm, now: NOW }, req);
     expect(res.integrity.map((f) => [f.source, f.text])).toEqual([["deterministic", "45%"], ["ai", "Builds dashboards"]]);
     expect(res.notes.join(" ")).toContain("could not be fully verified");
+    expect(res.audit).toBe("complete");
+  });
+
+  it("keeps a finding whose quote the model tidied, on the line it names, and drops invented quotes", async () => {
+    const { llm } = fakeLlm({
+      "tailor-draft": goodDraft,
+      "tailor-audit": {
+        issues: [
+          { location: "Summary", text: "builds dashboards, runs A/B tests", type: "unsupported_claim", severity: "medium", reason: "x", fix: "y" },
+          { location: "Summary", text: "led a team of forty engineers", type: "unsupported_claim", severity: "high", reason: "x", fix: "y" },
+          { location: "Nowhere › bullet 9", text: "builds dashboards, runs A/B tests", type: "unsupported_claim", severity: "high", reason: "x", fix: "y" },
+        ],
+      },
+      "tailor-revise": goodDraft,
+    });
+    const res = await tailorResume({ llm, now: NOW }, req);
+    const ai = res.integrity.filter((f) => f.source === "ai");
+    expect(ai.map((f) => [f.location, f.text])).toEqual([["Summary", res.resume.summary]]);
+  });
+
+  it("says when the AI fact-check could not run", async () => {
+    const { llm } = fakeLlm({ "tailor-draft": goodDraft, "tailor-revise": goodDraft });
+    const res = await tailorResume({ llm, now: NOW }, req);
+    expect(res.audit).toBe("incomplete");
+    expect(res.notes[0]).toContain("did not finish");
   });
 
   it("never lets a gap keyword into the skills list, and ignores model-supplied facts", async () => {

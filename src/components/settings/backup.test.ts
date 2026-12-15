@@ -103,19 +103,19 @@ describe("restore confirmation", () => {
 
   it("is true to what a restore does with the settings", () => {
     // The text names every setting except the credentials. A new setting needs a word there too.
-    expect(Object.keys(settingsSchema.shape).sort()).toEqual(["accessCode", "apiKey", "defaultDesignId", "defaultOptions", "engine", "localModel", "model", "pageSize"]);
+    expect(Object.keys(settingsSchema.shape).sort()).toEqual(["accessCode", "apiKey", "defaultDesignId", "defaultOptions", "engine", "gptModel", "localModel", "model", "pageSize"]);
     const store = useAppStore.getState();
-    store.updateSettings({ apiKey: "sk-ant-mine", accessCode: "code-mine", model: "claude-haiku-5-5", pageSize: "A4", defaultDesignId: "mine", engine: "claude-plan", localModel: "qwen3.5:9b" });
+    store.updateSettings({ apiKey: "sk-ant-mine", accessCode: "code-mine", model: "claude-haiku-5-5", pageSize: "A4", defaultDesignId: "mine", engine: "claude-plan", localModel: "qwen3.5:9b", gptModel: "gpt-6.2-sol" });
     const backup = {
       ...defaultData(),
-      settings: { ...defaultData().settings, model: "claude-sonnet-5-5", pageSize: "Letter" as const, defaultDesignId: "theirs", defaultOptions: generationOptionsSchema.parse({ tone: "warm" }), engine: "local" as const, localModel: "theirs:1b" },
+      settings: { ...defaultData().settings, model: "claude-sonnet-5-5", pageSize: "Letter" as const, defaultDesignId: "theirs", defaultOptions: generationOptionsSchema.parse({ tone: "warm" }), engine: "local" as const, localModel: "theirs:1b", gptModel: "gpt-theirs" },
     };
     // The engine depends on the computer, so it is neither written to the file nor taken from one.
-    expect(JSON.parse(serializeBackup(backup)).data.settings).toMatchObject({ engine: "auto", localModel: "", apiKey: "", accessCode: "" });
+    expect(JSON.parse(serializeBackup(backup)).data.settings).toMatchObject({ engine: "auto", localModel: "", gptModel: "", apiKey: "", accessCode: "" });
     expect(store.importData(serializeBackup(backup))).toEqual({ ok: true });
     expect(store.importData(JSON.stringify({ ...JSON.parse(serializeBackup(backup)), data: backup }))).toEqual({ ok: true });
     const { settings } = useAppStore.getState();
-    expect(settings).toMatchObject({ apiKey: "sk-ant-mine", accessCode: "code-mine", model: "claude-sonnet-5-5", pageSize: "Letter", defaultDesignId: "theirs", engine: "claude-plan", localModel: "qwen3.5:9b" });
+    expect(settings).toMatchObject({ apiKey: "sk-ant-mine", accessCode: "code-mine", model: "claude-sonnet-5-5", pageSize: "Letter", defaultDesignId: "theirs", engine: "claude-plan", localModel: "qwen3.5:9b", gptModel: "gpt-6.2-sol" });
     expect(settings.defaultOptions.tone).toBe("warm");
     useAppStore.getState().clearAll();
   });

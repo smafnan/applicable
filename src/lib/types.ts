@@ -468,6 +468,10 @@ export const APPLICATION_STATUSES = [
 ] as const;
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 
+/** Whether the AI fact-check of a document finished ("incomplete": only the rule checks ran). */
+export const AUDIT_STATES = ["complete", "incomplete"] as const;
+export type AuditState = (typeof AUDIT_STATES)[number];
+
 export const applicationSchema = z.object({
   id: z.string(),
   createdAt: z.string(),
@@ -485,6 +489,8 @@ export const applicationSchema = z.object({
   /** ATS score of the untouched master profile against this job ("before"). */
   baselineScore: z.number().nullable().default(null),
   notes: z.string().default(""),
+  /** Whether the AI fact-check finished, per document. Absent for drafts saved before it was recorded (see aiCheckOf). */
+  aiCheck: z.object({ resume: z.enum(AUDIT_STATES).optional(), letter: z.enum(AUDIT_STATES).optional() }).default({}),
 });
 export type Application = z.infer<typeof applicationSchema>;
 
@@ -506,10 +512,12 @@ export const DEFAULT_AI_MODEL: AiModelId = "claude-opus-5-5";
  * - "api": the Claude API with an API key (the user's own or the server's).
  * - "claude-plan": the user's Claude subscription, through the Claude Code
  *   program signed in on the computer that runs this app. No API key.
+ * - "chatgpt-plan": the user's ChatGPT subscription, through the Codex
+ *   program signed in on that computer. No API key.
  * - "local": a model that runs on that computer through Ollama. No account.
- * The last two only exist when the app runs on the user's own computer.
+ * The last three only exist when the app runs on the user's own computer.
  */
-export const AI_ENGINES = ["api", "claude-plan", "local"] as const;
+export const AI_ENGINES = ["api", "claude-plan", "chatgpt-plan", "local"] as const;
 export type AiEngine = (typeof AI_ENGINES)[number];
 /** The choice in Settings: one engine, or "auto" for the first one that is ready. */
 export const ENGINE_CHOICES = ["auto", ...AI_ENGINES] as const;
@@ -525,6 +533,8 @@ export const settingsSchema = z.object({
   engine: z.enum(ENGINE_CHOICES).catch("auto").default("auto"),
   /** Ollama model tag for the local engine; empty lets the server pick an installed one. */
   localModel: z.string().max(200).catch("").default(""),
+  /** Codex model id for the ChatGPT plan; empty uses Codex's default. */
+  gptModel: z.string().max(100).catch("").default(""),
   defaultDesignId: z.string().default(""),
   pageSize: z.enum(["A4", "Letter"]).default("A4"),
   defaultOptions: generationOptionsSchema.default(() => generationOptionsSchema.parse({})),

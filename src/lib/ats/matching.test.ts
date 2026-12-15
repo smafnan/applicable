@@ -16,6 +16,7 @@ import {
   matchProfileKeywords,
   mergeMatches,
   tokenize,
+  trustedVariant,
   usableKeywords,
 } from "./index";
 import { tokenizeDetailed } from "./normalize";
@@ -496,5 +497,58 @@ describe("performance", () => {
     const t0 = performance.now();
     for (const k of ks) findKeyword(text, k);
     expect(performance.now() - t0).toBeLessThan(3000);
+  });
+});
+
+describe("different tools are never the same tool", () => {
+  it("accepts only variants that name the same product", () => {
+    const same: Array<[string, string]> = [
+      ["Power BI", "PowerBI"], ["Power BI", "Microsoft Power BI"], ["Excel", "Microsoft Excel"], ["Apache Kafka", "Kafka"],
+      ["Kubernetes", "k8s"], ["Google Cloud Platform", "GCP"], ["Python", "Python 3"], ["React", "React.js"], ["HTML", "HTML5"],
+    ];
+    for (const [term, v] of same) expect(trustedVariant(term, v), `${term} ~ ${v}`).toBe(true);
+    const different: Array<[string, string]> = [
+      ["Power BI", "Tableau"], ["Tableau", "Looker"], ["Java", "JavaScript"], ["SQL Server", "SQL"], ["Angular", "AngularJS"],
+      ["Adobe Photoshop", "Adobe Illustrator"], ["AWS", "Azure"], ["Scrum", "Kanban"],
+    ];
+    for (const [term, v] of different) expect(trustedVariant(term, v), `${term} ~ ${v}`).toBe(false);
+  });
+
+  it("does not match a tool in the profile through a variant that names another tool", () => {
+    const p = profileWith({ bullets: ["Built Power BI dashboards for the sales team"] });
+    const [m] = matchProfileKeywords(p, [kw("Tableau", "tool", ["Power BI"])]);
+    expect(m.status).toBe("missing");
+    // Also when the model filed the tool as a skill.
+    const [asSkill] = matchProfileKeywords(p, [kw("Tableau", "hard_skill", ["Power BI", "BI dashboards"])]);
+    expect(asSkill.status).toBe("missing");
+    // A name offered as the variant of a described skill is not taken either.
+    const [viz] = matchProfileKeywords(p, [kw("data visualisation", "hard_skill", ["Power BI"])]);
+    expect(viz.status).toBe("missing");
+  });
+
+  it("keeps the variants of a described skill and the same product under another spelling", () => {
+    const p = profileWith({ bullets: ["Managed senior stakeholders across three regions", "Built PowerBI reports"] });
+    const [soft] = matchProfileKeywords(p, [kw("stakeholder management", "soft_skill", ["managed senior stakeholders"])]);
+    expect(soft.status).toBe("variant");
+    const [tool] = matchProfileKeywords(p, [kw("Power BI", "tool", ["PowerBI"])]);
+    expect(tool.status).not.toBe("missing");
+  });
+
+  it("does not let the AI judge a tool supported from other wording, whatever its category", () => {
+    const p = profileWith({ bullets: ["Built Power BI dashboards for the sales team"] });
+    const tableau = { ...kw("Tableau", "hard_skill"), evidence: "Experience with Tableau or a similar BI tool" };
+    const missing = matchProfileKeywords(p, [tableau]);
+    const merged = mergeMatches(missing, [{ keywordId: tableau.id, status: "supported", evidence: "Built Power BI dashboards for the sales team" }], p, [tableau]);
+    expect(merged[0].status).toBe("missing");
+    // A described skill can still be judged from other wording.
+    const story = kw("data storytelling", "soft_skill");
+    const told = mergeMatches(matchProfileKeywords(p, [story]), [{ keywordId: story.id, status: "supported", evidence: "Built Power BI dashboards for the sales team" }], p, [story]);
+    expect(told[0].status).toBe("supported");
+  });
+
+  it("still finds the term in the posting through the model's wording", () => {
+    const ks = finalizeKeywords([{ term: "Power BI", category: "tool", variants: ["PowerBI"] }], "Experience with PowerBI dashboards is a plus.");
+    expect(ks).toHaveLength(1);
+    expect(ks[0].evidence).toMatch(/PowerBI/);
   });
 });

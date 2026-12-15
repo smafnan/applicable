@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 configureApiClient(() => {
   const s = useAppStore.getState().settings;
-  return { apiKey: s.apiKey, accessCode: s.accessCode, model: s.model, engine: s.engine, localModel: s.localModel };
+  return { apiKey: s.apiKey, accessCode: s.accessCode, model: s.model, engine: s.engine, localModel: s.localModel, gptModel: s.gptModel };
 });
 
 const NAV = [

@@ -50,7 +50,8 @@ export async function POST(req: Request): Promise<Response> {
     return jsonError({ code: "unsupported_file", message: "Upload the sample as a PDF or as an image (PNG, JPG or WEBP). For a Word file, save it as PDF first." });
   }
   if (mediaType === "application/pdf" && llm.reads?.pdf === false) {
-    return jsonError({ code: "unsupported_file", message: "The local model can only look at an image of the sample. Upload a PNG or JPG of the page, or switch to Claude in Settings." });
+    const who = llm.engine === "chatgpt-plan" ? "The ChatGPT engine" : "The local model";
+    return jsonError({ code: "unsupported_file", message: `${who} can only look at an image of the sample. Upload a PNG or JPG of the page, or switch to Claude in Settings.` });
   }
   if (mediaType !== "application/pdf" && llm.reads?.image === false) {
     return jsonError({ code: "unsupported_file", message: "This local model cannot read images, so it cannot copy a design. Pick a model that can in Settings, or switch to Claude." });

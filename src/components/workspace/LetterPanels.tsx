@@ -5,7 +5,7 @@ import { CircleAlert, MailPlus, ShieldCheck } from "lucide-react";
 import { BulletsEditor } from "@/components/editor/ContentEditor";
 import { Button, Callout, Chip, EmptyState, Field, Input, Textarea } from "@/components/ui";
 import { coverLetterBody, findKeyword } from "@/lib/ats";
-import type { CoverLetter, GenerationOptions, IntegrityFlag, JobKeyword, KeywordMatch } from "@/lib/types";
+import type { AuditState, CoverLetter, GenerationOptions, IntegrityFlag, JobKeyword, KeywordMatch } from "@/lib/types";
 import { cn, countWords } from "@/lib/utils";
 
 const WORD_RANGE: Record<GenerationOptions["coverLength"], [number, number]> = {
@@ -65,12 +65,14 @@ export function CoverLetterEditor({ letter, onChange }: { letter: CoverLetter; o
   );
 }
 
-export function LetterInsights({ letter, keywords, matches, length, flags, onDismissFlag }: {
+export function LetterInsights({ letter, keywords, matches, length, flags, aiCheck, onDismissFlag }: {
   letter: CoverLetter;
   keywords: JobKeyword[];
   matches: KeywordMatch[];
   length: GenerationOptions["coverLength"];
   flags: IntegrityFlag[];
+  /** Whether the AI fact-check of this letter finished; "incomplete" means only the rule checks ran. */
+  aiCheck?: AuditState;
   onDismissFlag: (flag: IntegrityFlag) => void;
 }) {
   const body = coverLetterBody(letter);
@@ -104,6 +106,11 @@ export function LetterInsights({ letter, keywords, matches, length, flags, onDis
       {flags.length ? (
         <section className="space-y-3">
           <h3 className="text-[0.9375rem] font-bold text-ink">Accuracy check</h3>
+          {aiCheck === "incomplete" ? (
+            <p className="text-xs leading-relaxed font-semibold text-attention-ink">
+              The AI fact-check did not finish, so only the automatic checks ran. Other sentences may still go beyond your profile.
+            </p>
+          ) : null}
           <ul className="space-y-2">
             {flags.map((flag) => (
               <li key={flag.id} className="flex items-start gap-2.5 rounded-card border border-attention-line bg-attention-soft/60 p-3">
@@ -120,6 +127,11 @@ export function LetterInsights({ letter, keywords, matches, length, flags, onDis
             ))}
           </ul>
         </section>
+      ) : aiCheck === "incomplete" ? (
+        <Callout variant="warning" title="Partly checked">
+          The automatic checks found nothing, but the AI fact-check did not finish, so the wording was not checked sentence by sentence.
+          Read the letter against your profile before you send it.
+        </Callout>
       ) : (
         <Callout variant="success" icon={<ShieldCheck aria-hidden="true" className="size-[1.125rem]" />} title="Accuracy check passed">
           The letter stays within the facts in your profile.

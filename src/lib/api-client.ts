@@ -7,6 +7,7 @@ import {
   HEADER_ACCESS_CODE,
   HEADER_API_KEY,
   HEADER_ENGINE,
+  HEADER_GPT_MODEL,
   HEADER_LOCAL_MODEL,
   HEADER_MODEL,
   type ApiErrorBody,
@@ -21,6 +22,8 @@ import {
   type ProfileParseResponse,
   type RewriteRequest,
   type RewriteResponse,
+  type SignInEngine,
+  type SignInResponse,
   type StatusResponse,
   type StreamEvent,
   type TailorRequest,
@@ -35,6 +38,8 @@ export interface Credentials {
   engine?: string;
   /** The local model chosen in Settings. */
   localModel?: string;
+  /** The ChatGPT plan's model chosen in Settings. */
+  gptModel?: string;
 }
 
 export interface CallOptions {
@@ -58,6 +63,7 @@ function authHeaders(): Record<string, string> {
   if (c.engine?.trim()) h[HEADER_ENGINE] = c.engine.trim();
   // Header values are plain ASCII; a model tag always is.
   if (c.localModel?.trim() && /^[\w.\-/:]+$/.test(c.localModel.trim())) h[HEADER_LOCAL_MODEL] = c.localModel.trim();
+  if (c.gptModel?.trim() && /^[\w.:-]+$/.test(c.gptModel.trim())) h[HEADER_GPT_MODEL] = c.gptModel.trim();
   return h;
 }
 
@@ -167,6 +173,11 @@ export const api = {
     }
     if (!res.ok) throw await failure(res);
     return (await res.json()) as StatusResponse;
+  },
+
+  /** Opens Claude Code's or Codex's own sign-in in a terminal window on this computer. */
+  signIn(engine: SignInEngine): Promise<SignInResponse> {
+    return postJson<SignInResponse>("/api/engines/sign-in", { engine });
   },
 
   fetchJob(url: string, signal?: AbortSignal): Promise<JobFetchResponse> {

@@ -16,17 +16,18 @@ import type {
   TailorResponse,
 } from "@/lib/api-types";
 import {
+  careerYears,
   checkCoverLetterIntegrity,
   checkIntegrity,
   countWords,
   coverLetterBody,
-  dateKey,
   extractNumbers,
   finalizeKeywords,
   findKeyword,
   gapKeywords,
   matchProfileKeywords,
   mergeMatches,
+  productLikeKeyword,
   profileToPlainText,
   scoreResume,
   tokenize,
@@ -36,6 +37,7 @@ import { resumeLocations } from "@/lib/ats/locations";
 import { wordLength } from "@/lib/ats/normalize";
 import { contrastRatio, readableOn } from "@/lib/design/color";
 import { normalizeDesignSpec } from "@/lib/design/spec";
+import { AUDIT_INCOMPLETE_NOTE, LETTER_AUDIT_INCOMPLETE_NOTE } from "@/lib/ai-check";
 import { analysisText } from "@/lib/job-text";
 import type { PdfLayoutHints } from "@/lib/ingest/pdf";
 import { defaultSectionOrder, emptyCoverLetter, emptyProfile, newId } from "@/lib/resume";
@@ -259,7 +261,7 @@ export async function matchKeywords(ctx: StepContext, input: { profile: MasterPr
   say(ctx, "match", "Comparing your profile with the job's keywords");
   const deterministic = matchProfileKeywords(profile, analysis.keywords);
   const missing = new Set(deterministic.filter((m) => m.status === "missing").map((m) => m.keywordId));
-  const candidates = analysis.keywords.filter((k) => missing.has(k.id) && !LITERAL_ONLY.has(k.category));
+  const candidates = analysis.keywords.filter((k) => missing.has(k.id) && !LITERAL_ONLY.has(k.category) && !productLikeKeyword(k));
   if (candidates.length === 0) return deterministic;
   say(ctx, "evidence", "Looking for evidence of the remaining requirements");
   const out = await ask(ctx, {
@@ -282,44 +284,14 @@ export async function matchKeywords(ctx: StepContext, input: { profile: MasterPr
   const ai: KeywordMatch[] = out.matches
     .filter((m) => m.supported && allowed.has(m.keywordId))
     .map((m) => ({ keywordId: m.keywordId, status: "supported", evidence: m.quote }));
-  return mergeMatches(deterministic, ai, profile);
+  return mergeMatches(deterministic, ai, profile, analysis.keywords);
 }
 
 /* ------------------------------------------------------------------ */
 /* 4. Tailored CV                                                      */
 /* ------------------------------------------------------------------ */
 
-/**
- * A date field as a month count. Read with dateKey, so "heute", "aktuell",
- * "März 2019" and "févr. 2020" count the same here as in the integrity rules.
- */
-function monthIndex(date: string, now: Date, isEnd: boolean): number | null {
-  const key = dateKey(date);
-  if (key === "present") return now.getFullYear() * 12 + now.getMonth();
-  const m = key.match(/^((?:19|20)\d{2})(?:-(\d{1,2}))?$/);
-  if (!m) return null;
-  return +m[1] * 12 + (m[2] ? +m[2] - 1 : isEnd ? 11 : 0);
-}
-
-/** Years of work experience from the profile's dated roles, overlaps counted once. */
-export function careerYears(profile: Pick<MasterProfile, "experience">, now = new Date()): number {
-  const spans: Array<[number, number]> = [];
-  for (const x of profile.experience) {
-    const start = monthIndex(x.startDate, now, false);
-    if (start === null) continue;
-    const end = monthIndex(x.endDate, now, true) ?? (x.endDate.trim() ? start : now.getFullYear() * 12 + now.getMonth());
-    if (end >= start) spans.push([start, end]);
-  }
-  spans.sort((a, b) => a[0] - b[0]);
-  let months = 0;
-  let cursor = -Infinity;
-  for (const [s, e] of spans) {
-    const from = Math.max(s, cursor + 1);
-    if (e >= from) months += e - from + 1;
-    cursor = Math.max(cursor, e);
-  }
-  return Math.floor(months / 12);
-}
+export { careerYears };
 
 const YEARS_STATED = /(\d{1,2})\s?\+?\s?(?:years?|yrs?|jahren?|ans|années?|años?|anni|jaar|jaren|anos?)(?!\p{L})/giu;
 
@@ -645,6 +617,16 @@ export function ownWords(profile: MasterProfile, resume: ResumeDoc): (quote: str
   };
 }
 
+const wordsOf = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 1 || /\d/.test(w));
+
+/** Whether at least two words and most of a quote's words are on the line. */
+function mostlyOn(quote: string, line: string): boolean {
+  const have = new Set(wordsOf(line));
+  const words = wordsOf(quote);
+  const found = words.filter((w) => have.has(w)).length;
+  return found >= 2 && found >= words.length * 0.7;
+}
+
 /**
  * The audit's findings about one document (`doc`) as flags. `own` tells which
  * quotes are the candidate's own words (ownWords); a letter is prose of its
@@ -652,11 +634,24 @@ export function ownWords(profile: MasterProfile, resume: ResumeDoc): (quote: str
  */
 function auditFlags(issues: AuditOut["issues"], reviewText: string, existing: IntegrityFlag[], doc: "resume" | "letter", own: (quote: string) => boolean = () => false): IntegrityFlag[] {
   const flat = squash(reviewText);
+  // The labelled lines of the draft ("Summary: …", "Work Experience › Acme › bullet 2: …").
+  const lines = reviewText.split("\n").flatMap((line) => {
+    const i = line.indexOf(": ");
+    return i > 0 ? [{ label: line.slice(0, i), text: line.slice(i + 2).trim() }] : [];
+  });
   const out: IntegrityFlag[] = [];
   for (const issue of issues) {
-    const text = issue.text.trim();
-    // An issue must point at words that are really in the draft.
-    if (text.length < 2 || !flat.includes(squash(text))) continue;
+    let text = issue.text.trim();
+    if (text.length < 2) continue;
+    // An issue must point at words that are really in the draft. A quote the model tidied
+    // ("grew revenue 45 percent" for "Grew revenue by 45%") still counts when most of its words
+    // are on the line its location names: it then points at that whole line, so it is not lost.
+    // A quote of words the line does not have is the model's invention and is dropped.
+    if (!flat.includes(squash(text))) {
+      const line = lines.find((l) => sameLocation(l.label, issue.location));
+      if (!line || !mostlyOn(text, line.text)) continue;
+      text = line.text;
+    }
     // And at words the record does not already contain as they stand.
     if (own(text)) continue;
     // Skip it only when the rule engine already flags the same words on the same line.
@@ -691,6 +686,7 @@ function evaluate(req: TailorRequest, out: TailorOut, now: Date): Evaluated {
     keywords: req.analysis.keywords,
     matches: req.matches,
     currentYear: now.getFullYear(),
+    now,
     jobTitle: req.analysis.title,
   });
   const report = scoreResume(resume, req.analysis, { matches: req.matches });
@@ -730,8 +726,6 @@ function reviewFindings(req: TailorRequest, ev: Evaluated, audit: IntegrityFlag[
 const highCount = (flags: IntegrityFlag[]) => flags.filter((f) => f.severity === "high").length;
 const seriousCount = (flags: IntegrityFlag[]) => flags.filter((f) => f.severity !== "low").length;
 
-const AUDIT_INCOMPLETE_NOTE =
-  "The AI fact-check did not finish, so only the automatic checks of numbers, dates and skills ran. Read the CV against your profile before sending it, or regenerate it.";
 
 /** Estimate for an audit call before one has been timed. */
 const AUDIT_ESTIMATE_MS = 60_000;
@@ -829,7 +823,7 @@ export async function tailorResume(ctx: StepContext, req: TailorRequest): Promis
   const tenure = tenureNote(req.profile, best.resume, now);
   if (tenure) notes.push(tenure);
   const ordered = [...(auditComplete ? [] : [AUDIT_INCOMPLETE_NOTE]), ...new Set(notes)];
-  return { resume: best.resume, integrity: [...best.flags, ...audit], notes: ordered.slice(0, 8) };
+  return { resume: best.resume, integrity: [...best.flags, ...audit], notes: ordered.slice(0, 8), audit: auditComplete ? "complete" : "incomplete" };
 }
 
 /* ------------------------------------------------------------------ */
@@ -888,8 +882,6 @@ function letterProblems(letter: CoverLetter, req: CoverLetterRequest, flags: Int
   return problems;
 }
 
-const LETTER_AUDIT_INCOMPLETE_NOTE =
-  "The AI fact-check of the cover letter did not finish, so only the automatic checks ran. Read the letter against your profile before sending it.";
 
 export async function writeCoverLetter(ctx: StepContext, req: CoverLetterRequest): Promise<CoverLetterResponse> {
   const now = ctx.now ?? new Date();
@@ -912,6 +904,7 @@ export async function writeCoverLetter(ctx: StepContext, req: CoverLetterRequest
       keywords: req.analysis.keywords,
       matches: req.matches,
       currentYear: now.getFullYear(),
+      now,
       jobText: postingText,
       jobTitle: req.analysis.title,
     });
@@ -1002,7 +995,12 @@ export async function writeCoverLetter(ctx: StepContext, req: CoverLetterRequest
       if (ctx.signal?.aborted) throw err;
     }
   }
-  return { coverLetter: letter, integrity: [...flags, ...aiFlags], notes: auditComplete ? [] : [LETTER_AUDIT_INCOMPLETE_NOTE] };
+  return {
+    coverLetter: letter,
+    integrity: [...flags, ...aiFlags],
+    notes: auditComplete ? [] : [LETTER_AUDIT_INCOMPLETE_NOTE],
+    audit: auditComplete ? "complete" : "incomplete",
+  };
 }
 
 /* ------------------------------------------------------------------ */

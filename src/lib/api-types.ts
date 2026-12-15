@@ -6,6 +6,7 @@
  * `/api/status` and `/api/job/fetch` answer with plain JSON.
  */
 import type {
+  AuditState,
   CoverLetter,
   GenerationOptions,
   IntegrityFlag,
@@ -28,11 +29,13 @@ export const HEADER_MODEL = "x-ai-model";
 export const HEADER_ENGINE = "x-ai-engine";
 /** Ollama model tag for the local engine; it must be installed. */
 export const HEADER_LOCAL_MODEL = "x-ai-local-model";
+/** Codex model id for the ChatGPT plan engine; it must be in Codex's own list. */
+export const HEADER_GPT_MODEL = "x-ai-gpt-model";
 
 /* ---------------- errors + stream events ---------------- */
 
 export type ApiErrorCode =
-  | "no_api_key" // no engine is set up: no key, no Claude plan, no local model
+  | "no_api_key" // no engine is set up: no key, no Claude or ChatGPT plan, no local model
   | "engine_unavailable" // the chosen engine cannot run: not installed, signed out, not running, or not on this server
   | "invalid_api_key"
   | "access_denied" // missing/wrong access code
@@ -90,6 +93,14 @@ export interface PlanUsage {
   sessionResetsAt: number | null;
 }
 
+/** A model the signed-in ChatGPT plan offers through Codex. */
+export interface GptModelInfo {
+  /** Codex's id, e.g. "gpt-6.2-sol". */
+  id: string;
+  /** e.g. "GPT-6.2-Sol". */
+  name: string;
+}
+
 /** The engines that run on the computer the app runs on. */
 export interface LocalEnginesStatus {
   claudePlan: {
@@ -100,12 +111,33 @@ export interface LocalEnginesStatus {
     plan: string | null;
     usage: PlanUsage | null;
   };
+  chatgptPlan: {
+    /** Codex is installed on this computer. */
+    installed: boolean;
+    /** Signed in with a ChatGPT account (an API-key login does not count). */
+    signedIn: boolean;
+    /** The models the plan offers, most recommended first. */
+    models: GptModelInfo[];
+  };
   ollama: {
     running: boolean;
     models: LocalModelInfo[];
     /** The model used when Settings names none. */
     defaultModel: string | null;
   };
+}
+
+/* ---------------- POST /api/engines/sign-in ---------------- */
+
+/** The engines whose own sign-in the app can open on this computer. */
+export const SIGN_IN_ENGINES = ["claude-plan", "chatgpt-plan"] as const;
+export type SignInEngine = (typeof SIGN_IN_ENGINES)[number];
+
+export interface SignInResponse {
+  /** A terminal window with the program's own sign-in was opened. */
+  opened: boolean;
+  /** The command to run by hand when no window could be opened. */
+  command: string;
 }
 
 export interface StatusResponse {
@@ -183,6 +215,8 @@ export interface TailorResponse {
   integrity: IntegrityFlag[];
   /** Short notes on what was emphasised/changed and why. */
   notes: string[];
+  /** Whether the AI fact-check of the returned CV finished; "incomplete" means only the rule checks ran. */
+  audit: AuditState;
 }
 
 /* ---------------- POST /api/cover-letter (stream) ---------------- */
@@ -200,6 +234,8 @@ export interface CoverLetterResponse {
   integrity: IntegrityFlag[];
   /** Notes for the candidate, e.g. that the AI fact-check did not finish. */
   notes?: string[];
+  /** Whether the AI fact-check of the returned letter finished; "incomplete" means only the rule checks ran. */
+  audit: AuditState;
 }
 
 /* ---------------- POST /api/design/analyze (stream) ----------------

@@ -57,6 +57,7 @@ import { PRESET_DESIGNS, isPresetId, resolveDesign } from "@/lib/design/presets"
 import type { DesignSpec } from "@/lib/design/spec";
 import { buildCoverLetterDocx, buildResumeDocx } from "@/lib/export/docx";
 import { copyText, downloadBlob, downloadText } from "@/lib/export/download";
+import { aiCheckOf } from "@/lib/ai-check";
 import { applyRegenerated, generateDocuments, isLetterFlag, withOptions } from "@/lib/generate";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { usePrintShortcut } from "@/lib/hooks/use-print-shortcut";
@@ -178,6 +179,9 @@ function WorkspaceInner({ app }: { app: Application }) {
     const lt = deferredLetter ? [...(profile ? live(checkCoverLetterIntegrity(deferredLetter, profile, letterOpts)) : []), ...still(storedAi.filter(aboutLetter), letterText)] : [];
     return { cvFlags: uniqueFlags(cv), letterFlags: uniqueFlags(lt) };
   }, [app.integrity, app.matches, app.analysis, app.job.rawText, deferredResume, deferredLetter, keywords, profile]);
+
+  // Whether the AI fact-check finished for each document: without it, a clean rule check is not a pass.
+  const aiCheck = useMemo(() => aiCheckOf(app), [app]);
 
   const dismissFlag = (flag: IntegrityFlag) => update((a) => ({ ...a, integrity: withDismissed(a.integrity, flag) }));
 
@@ -537,14 +541,14 @@ function WorkspaceInner({ app }: { app: Application }) {
                     leftView === "edit" ? (
                       <ContentEditor value={resume} onChange={setResume} layout={layout} initialOpen="summary" />
                     ) : (
-                      <ScorePanel report={report} baseline={app.baselineScore} keywords={keywords} matches={app.matches} flags={cvFlags} onDismissFlag={dismissFlag} onAddSkill={addSkill} onConfirmSkill={setConfirmSkill} />
+                      <ScorePanel report={report} baseline={app.baselineScore} keywords={keywords} matches={app.matches} flags={cvFlags} aiCheck={aiCheck.resume} onDismissFlag={dismissFlag} onAddSkill={addSkill} onConfirmSkill={setConfirmSkill} />
                     )
                   ) : !letter ? (
                     <NoLetter busy={!!busy} onWrite={() => void regenerate({ resume: false, letter: true }, { ...app.options, includeCoverLetter: true })} />
                   ) : leftView === "edit" ? (
                     <CoverLetterEditor letter={letter} onChange={setLetter} />
                   ) : (
-                    <LetterInsights letter={letter} keywords={keywords} matches={app.matches} length={app.options.coverLength} flags={letterFlags} onDismissFlag={dismissFlag} />
+                    <LetterInsights letter={letter} keywords={keywords} matches={app.matches} length={app.options.coverLength} flags={letterFlags} aiCheck={aiCheck.letter} onDismissFlag={dismissFlag} />
                   )}
                 </div>
               </div>

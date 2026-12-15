@@ -24,7 +24,7 @@ const listeners = new Set<() => void>();
 
 /**
  * Asks the server again and tells every page that shows the status. Used by
- * Settings after the user signs in to Claude Code or starts Ollama.
+ * Settings after the user signs in to Claude Code or Codex, or starts Ollama.
  */
 export function refreshStatus(): Promise<StatusResponse | null> {
   cached = null;
@@ -61,6 +61,8 @@ export interface AiStatusInput {
   engine?: EngineChoice;
   /** The local model named in Settings; empty for the server's pick. */
   localModel?: string;
+  /** The ChatGPT plan's model named in Settings; empty for Codex's default. */
+  gptModel?: string;
 }
 
 /**
@@ -86,14 +88,18 @@ export function aiStatusFrom(input: AiStatusInput): AiStatus {
   const planReady = !!local?.claudePlan.signedIn;
   const named = input.localModel?.trim();
   const localReady = !!local?.ollama.running && (named ? local.ollama.models.some((m) => m.name === named) : local.ollama.models.length > 0);
+  const gpt = input.gptModel?.trim();
+  const gptReady = !!local?.chatgptPlan.signedIn && (!gpt || local.chatgptPlan.models.some((m) => m.id === gpt));
   const engine: AiEngine | null =
     choice === "api"
       ? hasKey ? "api" : null
       : choice === "claude-plan"
         ? planReady ? "claude-plan" : null
-        : choice === "local"
-          ? localReady ? "local" : null
-          : hasKey ? "api" : planReady ? "claude-plan" : localReady ? "local" : null;
+        : choice === "chatgpt-plan"
+          ? gptReady ? "chatgpt-plan" : null
+          : choice === "local"
+            ? localReady ? "local" : null
+            : hasKey ? "api" : planReady ? "claude-plan" : gptReady ? "chatgpt-plan" : localReady ? "local" : null;
   const needsAccessCode = server.accessCodeRequired && !accessCode.trim();
   const needsKey = engine === null && (choice === "api" || !local);
   const needsEngine = engine === null && !needsKey;
@@ -123,6 +129,7 @@ export function useAiStatus(): AiStatus {
   const accessCode = useAppStore((s) => s.settings.accessCode);
   const engine = useAppStore((s) => s.settings.engine);
   const localModel = useAppStore((s) => s.settings.localModel);
+  const gptModel = useAppStore((s) => s.settings.gptModel);
   const [server, setServer] = useState<StatusResponse | null | undefined>(undefined);
 
   useEffect(() => {
@@ -153,5 +160,5 @@ export function useAiStatus(): AiStatus {
     };
   }, [server]);
 
-  return aiStatusFrom({ hydrated, apiKey, accessCode, server, engine, localModel });
+  return aiStatusFrom({ hydrated, apiKey, accessCode, server, engine, localModel, gptModel });
 }

@@ -52,11 +52,12 @@ describe("generateDocuments", () => {
     await expect(generateDocuments({ ...base, parts: { resume: true, letter: true } })).rejects.toBe(abort);
   });
 
-  it("adds the letter's notes", async () => {
-    tailor.mockResolvedValue({ resume, integrity: [], notes: ["a"] });
-    coverLetter.mockResolvedValue({ coverLetter: emptyCoverLetter(), integrity: [], notes: ["b"] });
+  it("keeps the CV's notes for the CV, and records whether each AI fact-check finished", async () => {
+    tailor.mockResolvedValue({ resume, integrity: [], notes: ["a"], audit: "complete" });
+    coverLetter.mockResolvedValue({ coverLetter: emptyCoverLetter(), integrity: [], notes: ["b"], audit: "incomplete" });
     const res = await generateDocuments({ ...base, parts: { resume: true, letter: true } });
-    expect(res.notes).toEqual(["a", "b"]);
+    expect(res.notes).toEqual(["a"]);
+    expect(res.aiCheck).toEqual({ resume: "complete", letter: "incomplete" });
   });
 });
 
@@ -71,7 +72,7 @@ describe("applyRegenerated", () => {
   const start = { resume: app.resume, coverLetter: app.coverLetter };
 
   it("replaces the documents that were not changed while the run was going", () => {
-    const { app: next, kept } = applyRegenerated(app, { resume: newResume, coverLetter: newLetter, integrity: [cvFlag, letterFlag], notes: ["n"] }, start, options);
+    const { app: next, kept } = applyRegenerated(app, { resume: newResume, coverLetter: newLetter, integrity: [cvFlag, letterFlag], notes: ["n"], aiCheck: {} }, start, options);
     expect(kept).toEqual([]);
     expect(next.resume).toBe(newResume);
     expect(next.coverLetter).toBe(newLetter);
@@ -82,7 +83,7 @@ describe("applyRegenerated", () => {
 
   it("keeps a CV that was edited meanwhile instead of overwriting it", () => {
     const edited = { ...app, resume: { ...app.resume, summary: "Typed by the user while it ran." } };
-    const { app: next, kept } = applyRegenerated(edited, { resume: newResume, coverLetter: newLetter, integrity: [cvFlag, letterFlag], notes: ["n"] }, start, options);
+    const { app: next, kept } = applyRegenerated(edited, { resume: newResume, coverLetter: newLetter, integrity: [cvFlag, letterFlag], notes: ["n"], aiCheck: {} }, start, options);
     expect(kept).toEqual(["resume"]);
     expect(next.resume.summary).toBe("Typed by the user while it ran.");
     expect(next.coverLetter).toBe(newLetter); // the letter was not touched, so it is replaced
@@ -91,22 +92,32 @@ describe("applyRegenerated", () => {
 
   it("treats an equal copy (e.g. reloaded from another tab) as unchanged", () => {
     const copy = { ...app, resume: structuredClone(app.resume) };
-    const { kept } = applyRegenerated(copy, { resume: newResume, integrity: [], notes: [] }, start, options);
+    const { kept } = applyRegenerated(copy, { resume: newResume, integrity: [], notes: [], aiCheck: {} }, start, options);
     expect(kept).toEqual([]);
   });
 
   it("applies no draft when every regenerated document was edited, but keeps the chosen options", () => {
     const edited = { ...app, coverLetter: { ...letter, paragraphs: ["Mine."] } };
-    const res = applyRegenerated(edited, { coverLetter: newLetter, integrity: [letterFlag], notes: ["n"] }, start, options);
+    const res = applyRegenerated(edited, { coverLetter: newLetter, integrity: [letterFlag], notes: ["n"], aiCheck: {} }, start, options);
     expect(res).toEqual({ app: { ...edited, options }, kept: ["letter"] });
     expect(res.app.coverLetter).toBe(edited.coverLetter);
     expect(res.app.integrity).toBe(edited.integrity);
     expect(res.app.notes).toBe("old");
   });
 
+  it("leaves the CV's notes alone when only the letter is rewritten, and records each document's AI check", () => {
+    const checked = { ...app, aiCheck: { resume: "complete" as const } };
+    const { app: next } = applyRegenerated(checked, { coverLetter: newLetter, integrity: [], notes: [], aiCheck: { letter: "incomplete" } }, start, options);
+    expect(next.notes).toBe("old");
+    expect(next.aiCheck).toEqual({ resume: "complete", letter: "incomplete" });
+    const both = applyRegenerated(checked, { resume: newResume, coverLetter: newLetter, integrity: [], notes: [], aiCheck: { resume: "incomplete", letter: "complete" } }, start, options);
+    expect(both.app.notes).toBe("");
+    expect(both.app.aiCheck).toEqual({ resume: "incomplete", letter: "complete" });
+  });
+
   it("returns the application itself when nothing was applied and the options are the same", () => {
     const edited = { ...app, coverLetter: { ...letter, paragraphs: ["Mine."] } };
-    const res = applyRegenerated(edited, { coverLetter: newLetter, integrity: [letterFlag], notes: [] }, start, structuredClone(edited.options));
+    const res = applyRegenerated(edited, { coverLetter: newLetter, integrity: [letterFlag], notes: [], aiCheck: {} }, start, structuredClone(edited.options));
     expect(res.app).toBe(edited);
   });
 });
@@ -229,7 +240,7 @@ describe("which document a flag is about", () => {
     const start = { resume: app.resume, coverLetter: app.coverLetter };
     const { app: next } = applyRegenerated(app, res, start, base.options);
     // Only the letter is regenerated next: the CV's flag stays.
-    const again = applyRegenerated(next, { coverLetter: { ...letterDoc, paragraphs: ["New."] }, integrity: [], notes: [] }, { resume: next.resume, coverLetter: next.coverLetter }, base.options);
+    const again = applyRegenerated(next, { coverLetter: { ...letterDoc, paragraphs: ["New."] }, integrity: [], notes: [], aiCheck: {} }, { resume: next.resume, coverLetter: next.coverLetter }, base.options);
     expect(again.app.integrity.map((f) => f.location)).toEqual(["Cover letter › Highlights › bullet 1"]);
   });
 });

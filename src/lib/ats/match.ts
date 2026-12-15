@@ -41,6 +41,14 @@ export interface KeywordQuery {
   variants?: string[];
   /** "tool", "certification" and "language" keywords are matched as names. */
   category?: KeywordCategory;
+  /** The posting's words around the term: tells whether the posting writes it as a name. */
+  evidence?: string;
+  /**
+   * Accept every supplied variant as it is. Only for finding the term in the
+   * posting itself; in a profile or a CV, a variant of a product name counts
+   * only when it is the same product (see trustedVariant).
+   */
+  looseVariants?: boolean;
 }
 
 const INDEX_CACHE = new Map<string, TextIndex>();
@@ -585,10 +593,11 @@ function compileForm(text: string, o: FormOptions): Form | null {
 const EMPTY = new Set<string>();
 
 function compile(keyword: KeywordQuery): CompiledKeyword {
-  const variants = keyword.variants ?? [];
-  const key = [keyword.term, keyword.category ?? "", ...variants].join("\u0001");
+  const supplied = keyword.variants ?? [];
+  const key = [keyword.term, keyword.category ?? "", keyword.looseVariants ? "loose" : keyword.evidence ?? "", ...supplied].join("\u0001");
   const hit = KW_CACHE.get(key);
   if (hit) return hit;
+  const variants = keyword.looseVariants ? supplied : supplied.filter((v) => !productLikePair(keyword, v) || trustedVariant(keyword.term, v));
   const name = keyword.category !== undefined && NAME_CATEGORIES.has(keyword.category);
   const base = { name, category: keyword.category };
   const exactForms: Form[] = [];
@@ -743,6 +752,111 @@ export function snippetAround(text: string, index: number, radius = 70): string 
   const end = Math.min(text.length, index + radius);
   const body = text.slice(start, end).replace(/\s+/g, " ").trim();
   return (start > 0 ? "…" : "") + body + (end < text.length ? "…" : "");
+}
+
+/* --------------------------- names and variants --------------------------- */
+
+/** Letters and digits only, lowercase: "Power BI" and "PowerBI", "React.js" and "ReactJS" compare equal. */
+const compactForm = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}+#]/gu, "");
+const wordsOf = (s: string) =>
+  s
+    .normalize("NFKC")
+    .split(/[\s/,&()-]+/)
+    .map((w) => w.replace(/[^\p{L}\p{N}+#.]/gu, "").replace(/\.+$/, ""))
+    .filter(Boolean);
+const INITIAL_SKIP = new Set(["of", "and", "for", "the", "in", "on", "to", "a", "an"]);
+/** Makers whose name often goes before a product's: "Microsoft Excel" is Excel, "Apache Kafka" is Kafka. */
+const VENDORS = new Set([
+  "microsoft", "ms", "google", "amazon", "aws", "apache", "adobe", "oracle", "ibm", "sap", "salesforce", "atlassian",
+  "autodesk", "apple", "meta", "jetbrains", "hashicorp", "github", "gitlab", "azure",
+]);
+
+/** "ML" for "Machine Learning", "GCP" for "Google Cloud Platform". */
+function isInitialism(short: string, long: string): boolean {
+  const s = compactForm(short);
+  const words = wordsOf(long).filter((w) => !INITIAL_SKIP.has(w.toLowerCase()));
+  return s.length >= 2 && words.length >= 2 && s === words.map((w) => w[0].toLowerCase()).join("");
+}
+
+/** "k8s" for "Kubernetes", "i18n" for "internationalization". */
+function isNumeronym(short: string, long: string): boolean {
+  const m = /^(\p{L})(\d{1,2})(\p{L})$/u.exec(short.trim().toLowerCase());
+  const l = compactForm(long);
+  return !!m && l.length === +m[2] + 2 && l[0] === m[1] && l[l.length - 1] === m[3];
+}
+
+/** Without a version or edition at the end: "Python 3", "HTML5", "Windows 11", "Angular v17". */
+const withoutVersion = (s: string) => compactForm(s.replace(/\([^)]*\)/g, " ").replace(/[\s-]*(?:v(?:ersion)?\s*)?\d+(?:\.\d+)*\s*$/i, ""));
+const withoutVendor = (s: string) => compactForm(wordsOf(s).filter((w, i, all) => !(i === 0 && all.length > 1 && VENDORS.has(w.toLowerCase()))).join(" "));
+
+/** Whether `longer` contains every word of `shorter`, in order and together: "Microsoft Power BI" contains "Power BI". */
+function containsWords(longer: string, shorter: string): boolean {
+  const l = wordsOf(longer).map((w) => w.toLowerCase());
+  const s = wordsOf(shorter).map((w) => w.toLowerCase());
+  if (s.length === 0 || s.length >= l.length) return false;
+  for (let i = 0; i + s.length <= l.length; i++) if (s.every((w, k) => l[i + k] === w)) return true;
+  return false;
+}
+
+/**
+ * Whether `variant` names the same thing as `term`: another spelling or
+ * spacing, a dictionary equivalent, an initialism or numeronym, the same name
+ * with a version or a maker's name, or a longer, more specific form
+ * ("Microsoft Power BI" for "Power BI"). A different product never is, however
+ * close the two are in use: "Tableau" is not "Power BI", "JavaScript" is not
+ * "Java", "SQL" is not "SQL Server".
+ */
+export function trustedVariant(term: string, variant: string): boolean {
+  if (compactForm(term) === compactForm(variant)) return true;
+  if (samePhrase(term, variant)) return true;
+  if (isInitialism(variant, term) || isInitialism(term, variant)) return true;
+  if (isNumeronym(variant, term) || isNumeronym(term, variant)) return true;
+  const tv = withoutVersion(term);
+  if (tv && tv === withoutVersion(variant)) return true;
+  if (withoutVendor(term) === withoutVendor(variant)) return true;
+  return containsWords(variant, term);
+}
+
+const nameLikeText = (s: string) => tokenizeDetailed(s).some(nameLikeToken);
+
+/**
+ * Whether the posting writes the term as a name: with its capital in the
+ * middle of a sentence ("experience with Tableau"), not only at the start of
+ * a line or sentence, where every word is capitalised.
+ */
+function writtenAsName(term: string, evidence: string | undefined): boolean {
+  const t = term.trim();
+  if (!evidence || !startsUpper(t)) return false;
+  for (let at = evidence.indexOf(t); at !== -1; at = evidence.indexOf(t, at + 1)) {
+    if (isWordChar(evidence[at - 1]) || isWordChar(evidence[at + t.length])) continue;
+    const before = evidence.slice(0, at).trimEnd();
+    if (before && !/[.!?:;•*·\-–—\n]$/u.test(before) && !/^[“"'(]$/.test(before.slice(-1))) return true;
+  }
+  return false;
+}
+
+/** Soft skills, duties, qualifications and fields of work are described, not named. */
+const DESCRIBED = new Set<KeywordCategory>(["soft_skill", "responsibility", "qualification", "domain"]);
+
+/**
+ * Whether a keyword is the name of a product, tool, certification or
+ * language: by its category, by its spelling ("Power BI", "C#", "dbt"), or
+ * because the posting writes it as a name. The AI matching step may not
+ * judge such a keyword "supported" from other wording: a name is shown by the
+ * name.
+ */
+export function productLikeKeyword(k: Pick<KeywordQuery, "term" | "category" | "evidence">): boolean {
+  if (k.category !== undefined && NAME_CATEGORIES.has(k.category)) return true;
+  if (k.category !== undefined && DESCRIBED.has(k.category)) return false;
+  return nameLikeText(k.term) || writtenAsName(k.term, k.evidence);
+}
+
+/** A variant that is, or is offered for, a name: it has to name the same thing (trustedVariant). */
+function productLikePair(k: KeywordQuery, variant: string): boolean {
+  if (productLikeKeyword(k)) return true;
+  if (k.category !== undefined && DESCRIBED.has(k.category)) return false;
+  // "Tableau" offered for "data visualization": the variant is a product name.
+  return nameLikeText(variant) || /^\p{Lu}\p{Ll}+$/u.test(variant.trim());
 }
 
 /** Do two phrases mean the same keyword (same wording or a known equivalent)? */
