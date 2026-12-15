@@ -20,7 +20,17 @@ const LINKS = [
 ] as const;
 
 /** The tracker's own navigation and tools. Each look places and dresses it through CSS. */
-export function LookNav({ model, onLog, brand, className = "" }: LookProps & { brand?: ReactNode; className?: string }) {
+/** Says the figures are made up, and switches to the real ones. Part of the navigation unless a look places it itself. */
+export function DataTools({ model }: { model: TrackerModel }) {
+  return (
+    <>
+      {model.data === "sample" ? <span className="tk-sample-flag">Sample data, invented companies</span> : null}
+      <DataSwitch model={model} />
+    </>
+  );
+}
+
+export function LookNav({ model, onLog, brand, className = "", data = true }: LookProps & { brand?: ReactNode; className?: string; data?: boolean }) {
   return (
     <header className={`tk-nav ${className}`}>
       <Link href="/" className="tk-brand" aria-label="Applicable, home">
@@ -34,8 +44,7 @@ export function LookNav({ model, onLog, brand, className = "" }: LookProps & { b
         ))}
       </nav>
       <div className="tk-nav-tools">
-        {model.data === "sample" ? <span className="tk-sample-flag">Sample data, invented companies</span> : null}
-        <DataSwitch model={model} />
+        {data ? <DataTools model={model} /> : null}
         <button type="button" className="tk-button" onClick={onLog}>
           Log an application
         </button>

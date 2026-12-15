@@ -44,6 +44,7 @@
   --tk-font: "Work Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --tk-font-display: var(--tk-font);
   --tk-font-data: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --tk-display-weight: 700;
   --tk-radius: 6px;
   --tk-radius-lg: 12px;
   --tk-mark-radius: 2px;
@@ -254,7 +255,7 @@
 /* The chooser between looks: a dock at the foot of the screen, there until one is picked. */
 .tk-looks {
   position: fixed;
-  left: 50%;
+  left: var(--tk-gutter);
   bottom: max(0.75rem, env(safe-area-inset-bottom));
   z-index: 40;
   display: flex;
@@ -266,7 +267,6 @@
   border-radius: calc(var(--tk-radius) + 6px);
   background: var(--tk-surface);
   box-shadow: var(--tk-shadow);
-  transform: translateX(-50%);
 }
 .tk-looks-label {
   color: var(--tk-ink-dim);
@@ -281,7 +281,7 @@
 }
 @media (max-width: 40rem) {
   .tk-looks-label { display: none; }
-  .tk-looks { padding-left: 0.375rem; }
+  .tk-looks { left: 0.5rem; padding-left: 0.375rem; }
 }
 
 .tk-skeleton {
@@ -305,7 +305,7 @@
 .tk-section-head h2 {
   font-family: var(--tk-font-display);
   font-size: clamp(1.375rem, 1.1rem + 1vw, 1.875rem);
-  font-weight: 700;
+  font-weight: var(--tk-display-weight);
   line-height: 1.15;
   letter-spacing: -0.02em;
   text-wrap: balance;
@@ -730,7 +730,7 @@
 .tk-panel-title {
   font-family: var(--tk-font-display);
   font-size: 1.5rem;
-  font-weight: 700;
+  font-weight: var(--tk-display-weight);
   line-height: 1.15;
   letter-spacing: -0.02em;
   text-wrap: balance;

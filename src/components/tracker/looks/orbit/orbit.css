@@ -1,0 +1,423 @@
+/*
+ * Orbit. A night plate, one slab of cobalt, and gold for the goal at the centre.
+ * Fraunces (already in the project for the CV designs) is loaded here under its
+ * own name with all its axes, so the CV templates' "Fraunces Variable" is not touched.
+ */
+@font-face {
+  font-family: "Fraunces Orbit";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../../../../../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-ext-full-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Fraunces Orbit";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../../../../../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-full-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Fraunces Orbit";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../../../../../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-full-italic.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+html:has(.tk[data-look="orbit"]) {
+  background: #070b18;
+  color-scheme: dark;
+  scrollbar-color: #3a4878 #070b18;
+}
+
+.tk[data-look="orbit"] {
+  --tk-scheme: dark;
+  --tk-bg: #070b18;
+  --tk-surface: #0e1530;
+  --tk-surface-2: #131c3d;
+  --tk-field: #0a1026;
+  --tk-ink: #eef2ff;
+  --tk-ink-soft: #c5ceea;
+  --tk-ink-dim: #8e9bc2;
+  --tk-line: #1b2548;
+  --tk-line-strong: #3a4878;
+  --tk-accent: #ffc531;
+  --tk-accent-ink: #0a0e1e;
+  --tk-focus: #ffc531;
+  --tk-danger: #ff7a6e;
+  --tk-danger-ink: #0a0e1e;
+  --tk-overlay: rgb(3 5 14 / 0.74);
+
+  /* Data colours, checked for colour-blind separation on this plate. */
+  --tk-sent: #4098e8;
+  --tk-reply: #c08e18;
+  --tk-funnel: #4098e8;
+  --tk-s-draft: #5b6b8c;
+  --tk-s-ready: #8e9bc2;
+  --tk-s-applied: #4098e8;
+  --tk-s-screening: #10ae74;
+  --tk-s-interview: #a07cf2;
+  --tk-s-offer: #c08e18;
+  --tk-s-accepted: #e3b23c;
+  --tk-s-rejected: #ee5548;
+  --tk-s-withdrawn: #7c8ab0;
+  --tk-s-quiet: #8e9bc2;
+
+  --tk-font-display: "Fraunces Orbit", "Fraunces Variable", Georgia, serif;
+  --tk-display-weight: 400;
+  --tk-radius: 3px;
+  --tk-radius-lg: 6px;
+  --tk-mark-radius: 50%;
+  --tk-shadow: 0 2px 6px rgb(0 0 0 / 0.5), 0 28px 64px -24px rgb(0 0 0 / 0.85);
+  --orbit-cobalt: #1f3bff;
+  --orbit-panel: max(21rem, 35%);
+}
+
+/* Cobalt carries its own inks: white for words, gold for what matters. */
+.tk[data-look="orbit"] .orbit-panel,
+.tk[data-look="orbit"] .tk-area-due {
+  --tk-ink: #ffffff;
+  --tk-ink-soft: #e6eaff;
+  --tk-ink-dim: #d5dbff;
+  --tk-line: rgb(255 255 255 / 0.24);
+  --tk-line-strong: rgb(255 255 255 / 0.55);
+  --tk-focus: #ffffff;
+  --tk-danger: #ffd45c;
+  background: var(--orbit-cobalt);
+  color: var(--tk-ink);
+}
+
+/* ---------------- the first screen ---------------- */
+
+.orbit-first {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+.orbit-hero { display: grid; }
+.orbit-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2.5rem;
+  padding: 2.5rem var(--tk-gutter) 3rem;
+}
+.orbit-log {
+  font-family: var(--tk-font-display);
+  font-size: clamp(1.875rem, 0.85rem + 2.15vw, 3.25rem);
+  font-weight: 330;
+  font-variation-settings: "SOFT" 100, "WONK" 1;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+}
+.orbit-log span { display: block; }
+.orbit-log b {
+  color: #ffd45c;
+  font-style: italic;
+  font-weight: 560;
+  font-variant-numeric: lining-nums;
+}
+.orbit-panel-foot { display: grid; gap: 1.5rem; }
+.orbit-key {
+  display: grid;
+  gap: 0.625rem;
+  max-width: 24rem;
+  font-size: 0.875rem;
+  transition: opacity 300ms;
+}
+.orbit-key[data-past] { opacity: 0.45; }
+.orbit-key li { display: grid; grid-template-columns: 1.5rem 1fr; align-items: center; gap: 0.5rem; }
+.orbit-key b { font-family: var(--tk-font-data); font-weight: 650; }
+.orbit-key-mark {
+  justify-self: center;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+}
+.orbit-key-mark[data-kind="quiet"] { box-shadow: inset 0 0 0 2px #ffffff; }
+.orbit-key-mark[data-kind="due"] {
+  width: 0.5rem;
+  height: 0.5rem;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px var(--orbit-cobalt), 0 0 0 4.5px #ffd45c;
+}
+.orbit-key-mark[data-kind="pad"] { border: 1.5px dashed #ffffff; border-radius: 1px; }
+.orbit-hint {
+  display: none;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--tk-ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.orbit-stage[data-wind] .orbit-hint { display: flex; }
+.orbit-hint-arrow {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  animation: orbit-nudge 1.8s var(--tk-ease) infinite;
+}
+@keyframes orbit-nudge {
+  0%, 100% { translate: 0 -3px; }
+  50% { translate: 0 3px; }
+}
+
+.orbit-field {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 1rem var(--tk-gutter) 6rem;
+  background: radial-gradient(62% 58% at 50% 46%, #111b4a 0%, rgb(17 27 74 / 0) 72%);
+}
+.orbit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 2rem;
+}
+.orbit-data {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+.orbit-sky-wrap {
+  container-type: inline-size;
+  display: grid;
+  place-items: center;
+  perspective: 1600px;
+}
+.orbit-sky {
+  position: relative;
+  width: 100cqw;
+  aspect-ratio: 1;
+}
+.orbit-sky svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+.orbit-bezel { fill: none; stroke: #26335f; stroke-width: 1; }
+.orbit-tick { stroke: #4a5a8f; stroke-width: 2; stroke-linecap: round; transition: stroke 200ms; }
+.orbit-tick[data-on] { stroke: #ffc531; stroke-width: 3; }
+.orbit-hand line { stroke: #ffc531; stroke-width: 2; }
+.orbit-hand path { fill: #ffc531; }
+.orbit-ring { fill: none; stroke: #2a376a; stroke-width: 1.25; transition: stroke 240ms, stroke-width 240ms; }
+.orbit-ring-closed { stroke-dasharray: 2 9; stroke-linecap: round; }
+.orbit-core { fill: #ffc531; }
+.orbit-leader { stroke: #eef2ff; stroke-width: 1; stroke-dasharray: 3 6; opacity: 0.55; pointer-events: none; }
+.orbit-sky[data-ring="offer"] .orbit-ring-offer,
+.orbit-sky[data-ring="interview"] .orbit-ring-interview,
+.orbit-sky[data-ring="screening"] .orbit-ring-screening,
+.orbit-sky[data-ring="applied"] .orbit-ring-applied,
+.orbit-sky[data-ring="closed"] .orbit-ring-closed { stroke: #8e9bc2; stroke-width: 2; }
+
+.orbit-body {
+  cursor: pointer;
+  outline: none;
+  opacity: var(--o, 1);
+  transition: opacity 260ms;
+}
+.orbit-body[aria-hidden] { pointer-events: none; }
+.orbit-hit { fill: transparent; stroke: transparent; stroke-width: 2; }
+.orbit-dot {
+  fill: var(--tk-s, #8e9bc2);
+  stroke: #070b18;
+  stroke-width: 2;
+  transition: fill 300ms, r 300ms, stroke 200ms;
+}
+.orbit-body[data-quiet] .orbit-dot { fill: #070b18; stroke: var(--tk-s); stroke-width: 2.5; }
+.orbit-halo {
+  fill: none;
+  stroke: #ffc531;
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: orbit-pulse 2.6s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+}
+@keyframes orbit-pulse {
+  from { scale: 0.75; opacity: 1; }
+  to { scale: 2; opacity: 0; }
+}
+/* Pointing at one body quiets the rest. */
+.orbit-sky[data-focus] .orbit-body:not([data-active]) { opacity: calc(var(--o, 1) * 0.22); }
+.orbit-body[data-active] .orbit-dot { stroke: #ffffff; stroke-width: 2.5; }
+.orbit-body:focus-visible .orbit-hit { stroke: #ffc531; }
+
+.orbit-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-size: clamp(0.625rem, 1.85cqw, 0.8125rem);
+  line-height: 1.2;
+  white-space: nowrap;
+  text-shadow: 0 0 3px #070b18, 0 0 6px #070b18, 0 0 10px #070b18;
+}
+.orbit-labels > span { position: absolute; }
+.orbit-ring-label {
+  transform: translate(-50%, -50%);
+  color: var(--tk-ink-dim);
+  font-weight: 600;
+  transition: color 240ms;
+}
+.orbit-ring-label b { margin-left: 0.25em; color: var(--tk-ink); font-family: var(--tk-font-data); font-weight: 650; }
+.orbit-name { color: var(--tk-ink); font-weight: 650; transition: opacity 240ms; }
+.orbit-name[data-side="right"] { transform: translate(1.2em, -50%); }
+.orbit-name[data-side="left"] { transform: translate(calc(-100% - 1.2em), -50%); }
+.orbit-sky[data-focus] .orbit-name { opacity: 0.2 !important; }
+.orbit-flag { transform: translate(-50%, -50%); color: #ffc531; font-weight: 700; }
+
+.orbit-card {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  gap: 0.25rem;
+  min-width: 13rem;
+  max-width: 18rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--tk-line-strong);
+  border-radius: var(--tk-radius-lg);
+  background: var(--tk-surface);
+  box-shadow: var(--tk-shadow);
+  font-size: 0.8125rem;
+  pointer-events: none;
+  animation: orbit-card 260ms var(--tk-ease);
+}
+.orbit-card[data-side="right"] { transform: translate(1.5rem, -50%); }
+.orbit-card[data-side="left"] { transform: translate(calc(-100% - 1.5rem), -50%); }
+@keyframes orbit-card {
+  from { opacity: 0; scale: 0.96; }
+}
+.orbit-card strong {
+  font-family: var(--tk-font-display);
+  font-size: 1.25rem;
+  font-weight: 440;
+  font-variation-settings: "SOFT" 100;
+  line-height: 1.15;
+}
+.orbit-card > span { color: var(--tk-ink-soft); }
+.orbit-card .tk-status { margin-top: 0.375rem; color: var(--tk-ink); }
+.orbit-card-data { color: var(--tk-ink-dim) !important; font-family: var(--tk-font-data); font-size: 0.75rem; }
+
+.orbit-dial {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 8.5rem;
+  align-items: center;
+  gap: 1rem;
+  flex: 1 1 18rem;
+  max-width: 30rem;
+  color: var(--tk-ink-dim);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.orbit-dial output { color: #ffc531; font-weight: 700; }
+.orbit-dial input {
+  width: 100%;
+  height: 2rem;
+  background: transparent;
+  appearance: none;
+  cursor: grab;
+}
+.orbit-dial input::-webkit-slider-runnable-track { height: 2px; background: #3a4878; }
+.orbit-dial input::-moz-range-track { height: 2px; background: #3a4878; }
+.orbit-dial input::-webkit-slider-thumb {
+  width: 1rem;
+  height: 1rem;
+  margin-top: -7px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffc531;
+  box-shadow: 0 0 0 4px #070b18;
+  appearance: none;
+  transition: scale 200ms var(--tk-ease);
+}
+.orbit-dial input::-moz-range-thumb {
+  width: 1rem;
+  height: 1rem;
+  border: 0;
+  border-radius: 50%;
+  background: #ffc531;
+  box-shadow: 0 0 0 4px #070b18;
+}
+.orbit-dial input:hover::-webkit-slider-thumb { scale: 1.25; }
+
+/* A wide screen: the slab on the left, the sky on the right, all in one screen that holds while the clock winds. */
+@media (min-width: 64rem) {
+  .orbit-stage[data-wind] { height: 340vh; }
+  .orbit-first {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    min-height: 36rem;
+    grid-template-rows: 1fr;
+    overflow: clip;
+  }
+  .tk[data-look="orbit"] .orbit-first > .tk-nav {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 3;
+    display: grid;
+    grid-template-columns: var(--orbit-panel) 1fr auto;
+    gap: 0;
+    padding: 0;
+  }
+  .tk[data-look="orbit"] .orbit-first .tk-brand { padding: 1.25rem var(--tk-gutter); color: #ffffff; }
+  .tk[data-look="orbit"] .orbit-first .tk-nav-links { margin: 0; padding-left: 2.5rem; }
+  .tk[data-look="orbit"] .orbit-first .tk-nav-tools { padding-right: var(--tk-gutter); }
+  .orbit-hero { grid-template-columns: var(--orbit-panel) minmax(0, 1fr); min-height: 0; }
+  .orbit-panel { padding: 6.5rem var(--tk-gutter) 5.5rem; }
+  .orbit-field { min-height: 0; padding: 4.5rem var(--tk-gutter) 1.25rem 2.5rem; }
+  .orbit-sky-wrap { flex: 1; min-height: 0; container-type: size; }
+  .orbit-sky { width: min(100cqw, 100cqh); }
+  .orbit-labels { font-size: clamp(0.625rem, 1.85cqmin, 0.8125rem); }
+}
+
+/* ---------------- below the first screen ---------------- */
+
+.tk[data-look="orbit"] .tk-brand { font-weight: 500; font-variation-settings: "SOFT" 100, "WONK" 1; font-size: 1.375rem; letter-spacing: -0.02em; }
+.tk[data-look="orbit"] .tk-sections { max-width: 100rem; margin: 0 auto; }
+.tk[data-look="orbit"] .tk-section-head h2 {
+  font-size: clamp(1.75rem, 1.2rem + 1.9vw, 2.875rem);
+  font-variation-settings: "SOFT" 100, "WONK" 1;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+}
+.tk[data-look="orbit"] .tk-readings { gap: 0; }
+.tk[data-look="orbit"] .tk-readings li {
+  grid-template-columns: 3.5rem 1fr;
+  padding: 1.125rem 0;
+  font-family: var(--tk-font-display);
+  font-size: clamp(1.125rem, 0.95rem + 0.8vw, 1.625rem);
+  font-weight: 340;
+  font-variation-settings: "SOFT" 100;
+  line-height: 1.25;
+  transition: padding-left 420ms var(--tk-ease), color 200ms;
+}
+.tk[data-look="orbit"] .tk-readings li:hover { padding-left: 0.75rem; color: #ffd45c; }
+.tk[data-look="orbit"] .tk-readings li::before { font-size: 0.75rem; }
+.tk[data-look="orbit"] .tk-funnel-row[data-stage="1"] .tk-funnel-bar { background: var(--tk-s-applied); }
+.tk[data-look="orbit"] .tk-funnel-row[data-stage="2"] .tk-funnel-bar { background: var(--tk-s-screening); }
+.tk[data-look="orbit"] .tk-funnel-row[data-stage="3"] .tk-funnel-bar { background: var(--tk-s-interview); }
+.tk[data-look="orbit"] .tk-funnel-row[data-stage="4"] .tk-funnel-bar { background: var(--tk-s-offer); }
+.tk[data-look="orbit"] .tk-area-due {
+  padding: clamp(1.5rem, 3vw, 2.5rem);
+  align-self: start;
+}
+.tk[data-look="orbit"] .tk-area-due .tk-due-item:hover { background: rgb(255 255 255 / 0.1); }
+.tk[data-look="orbit"] .tk-row-company,
+.tk[data-look="orbit"] .tk-panel-title { font-family: var(--tk-font-display); font-variation-settings: "SOFT" 100; }
+.tk[data-look="orbit"] .tk-row-company { font-size: 1.125rem; font-weight: 440; }
+.tk[data-look="orbit"] .tk-panel-title { font-size: 1.875rem; }
+.tk[data-look="orbit"] .tk-list tbody tr:hover .tk-row-company { color: #ffd45c; }
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-halo,
+  .orbit-hint-arrow { animation: none; }
+}

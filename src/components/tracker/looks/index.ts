@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { Orbit } from "./orbit/Orbit";
 import { Plain } from "./Plain";
 import type { LookProps } from "./shared";
 
@@ -9,6 +10,9 @@ export interface Look {
 }
 
 /** The looks the tracker can wear, in the order the chooser shows them. The first is the default. */
-export const LOOKS: readonly Look[] = [{ id: "plain", name: "Plain", component: Plain }];
+export const LOOKS: readonly Look[] = [
+  { id: "orbit", name: "Orbit", component: Orbit },
+  { id: "plain", name: "Plain", component: Plain },
+];
 
 export const lookById = (id: string | null | undefined): Look | undefined => LOOKS.find((look) => look.id === id);
