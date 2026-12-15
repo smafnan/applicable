@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StatusResponse } from "@/lib/api-types";
-import { engineLine, waitNote } from "./engine-labels";
+import { engineLine, engineSubject, waitNote } from "./engine-labels";
 
 const server = (plan: string | null, model: string | null): StatusResponse => ({
   serverKey: false,
@@ -9,8 +9,17 @@ const server = (plan: string | null, model: string | null): StatusResponse => ({
   local: {
     claudePlan: { installed: true, signedIn: !!plan, plan, usage: null },
     chatgptPlan: { installed: false, signedIn: false, models: [] },
+    geminiPlan: { installed: false, signedIn: false },
     ollama: { running: !!model, models: model ? [{ name: model, sizeBytes: 1, parameters: "9B", vision: true }] : [], defaultModel: model },
   },
+});
+
+describe("engineSubject", () => {
+  it("names the engine that cannot read a file", () => {
+    expect(engineSubject("chatgpt-plan")).toBe("The ChatGPT engine");
+    expect(engineSubject("gemini-plan")).toBe("The Gemini engine");
+    expect(engineSubject("local")).toBe("The local model");
+  });
 });
 
 describe("engineLine", () => {

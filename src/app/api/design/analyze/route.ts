@@ -1,5 +1,6 @@
 import { analyzeDesign } from "@/lib/ai/pipeline";
 import { pdfLayoutHintsInWorker } from "@/lib/ingest/isolated";
+import { engineSubject } from "@/lib/engine-labels";
 import { MAX_FILE_BYTES } from "@/lib/ingest/limits";
 import { checkAccess, jsonError } from "@/lib/server/access";
 import { BAD_REQUEST, engineSeconds, ndjsonStream, resolveLlm } from "@/lib/server/ai";
@@ -50,11 +51,18 @@ export async function POST(req: Request): Promise<Response> {
     return jsonError({ code: "unsupported_file", message: "Upload the sample as a PDF or as an image (PNG, JPG or WEBP). For a Word file, save it as PDF first." });
   }
   if (mediaType === "application/pdf" && llm.reads?.pdf === false) {
-    const who = llm.engine === "chatgpt-plan" ? "The ChatGPT engine" : "The local model";
-    return jsonError({ code: "unsupported_file", message: `${who} can only look at an image of the sample. Upload a PNG or JPG of the page, or switch to Claude in Settings.` });
+    const message =
+      llm.reads.image === false
+        ? `${engineSubject(llm.engine)} works from text only, so it cannot copy a design. Switch to a Claude engine or the ChatGPT engine in Settings.`
+        : `${engineSubject(llm.engine)} can only look at an image of the sample. Upload a PNG or JPG of the page, or switch to Claude in Settings.`;
+    return jsonError({ code: "unsupported_file", message });
   }
   if (mediaType !== "application/pdf" && llm.reads?.image === false) {
-    return jsonError({ code: "unsupported_file", message: "This local model cannot read images, so it cannot copy a design. Pick a model that can in Settings, or switch to Claude." });
+    const message =
+      llm.engine === "gemini-plan"
+        ? "The Gemini engine works from text only, so it cannot copy a design. Switch to a Claude engine or the ChatGPT engine in Settings."
+        : "This local model cannot read images, so it cannot copy a design. Pick a model that can in Settings, or switch to Claude.";
+    return jsonError({ code: "unsupported_file", message });
   }
   return ndjsonStream(
     req,

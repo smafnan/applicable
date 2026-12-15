@@ -5,9 +5,17 @@ import type { AiEngine } from "@/lib/types";
 export const ENGINE_NAME: Record<AiEngine, string> = {
   "claude-plan": "Claude plan",
   "chatgpt-plan": "ChatGPT plan",
+  "gemini-plan": "Gemini",
   local: "Local model",
   api: "Claude API key",
 };
+
+/** The engine as the subject of a sentence about what it cannot read, e.g. "The ChatGPT engine". */
+export function engineSubject(engine: AiEngine | undefined): string {
+  if (engine === "chatgpt-plan") return "The ChatGPT engine";
+  if (engine === "gemini-plan") return "The Gemini engine";
+  return "The local model";
+}
 
 function capitalised(word: string): string {
   return word ? word[0].toUpperCase() + word.slice(1) : "";
@@ -25,6 +33,7 @@ export function engineLine(ai: Pick<AiStatus, "ready" | "needsAccessCode" | "nee
     return plan ? `Claude ${capitalised(plan)} plan` : "Claude plan";
   }
   if (ai.engine === "chatgpt-plan") return "ChatGPT plan";
+  if (ai.engine === "gemini-plan") return "Gemini · Google account";
   if (ai.engine === "local") {
     const model = localModel.trim() || ai.server?.local?.ollama.defaultModel || "";
     return model ? `On this computer · ${model}` : "On this computer";
@@ -47,5 +56,6 @@ export function waitNote(phase: "analyzing" | "generating", engine: AiEngine | n
   if (engine === "local") return `A model on this computer takes several minutes. ${CHECKED}`;
   if (engine === "claude-plan") return `This usually takes three to four minutes. ${CHECKED}`;
   if (engine === "chatgpt-plan") return `This usually takes two to three minutes. ${CHECKED}`;
+  if (engine === "gemini-plan") return `This can take a few minutes. ${CHECKED}`;
   return `This usually takes one to two minutes. ${CHECKED}`;
 }

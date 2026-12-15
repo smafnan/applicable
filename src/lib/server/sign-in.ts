@@ -1,30 +1,36 @@
 /**
- * Opens the sign-in of Claude Code or Codex in a terminal window on this
- * computer, for Settings' "Sign in with Claude" and "Sign in with ChatGPT".
+ * Opens the sign-in of Claude Code, Codex or Gemini in a terminal window on
+ * this computer, for Settings' "Sign in with Claude", "Sign in with ChatGPT"
+ * and "Sign in with Google".
  *
  * The app only starts the program's own sign-in (`claude auth login`,
- * `codex login`): the user signs in in their browser and in that window, and
- * the app never sees a password, code or token. Nothing in the request is
- * passed to the command: the engine is one of two names, and the program is
- * the one the status check found.
+ * `codex login`, or `gemini`, which asks how to sign in when it starts): the
+ * user signs in in their browser and in that window, and the app never sees a
+ * password, code or token. Nothing in the request is passed to the command:
+ * the engine is one of three names, and the program is the one the status
+ * check found.
  */
 import { spawn } from "node:child_process";
 import type { SignInEngine } from "@/lib/api-types";
 import { claudeCliEnv, type Env } from "@/lib/ai/claude-cli";
 import { codexCliEnv } from "@/lib/ai/codex-cli";
+import { geminiCliEnv } from "@/lib/ai/gemini-cli";
 
 /** The program's own sign-in, as arguments. Claude's asks for the subscription login, not an API account. */
 export function signInArgs(engine: SignInEngine): string[] {
+  if (engine === "gemini-plan") return []; // Gemini has no sign-in command: it offers the sign-in when it starts.
   return engine === "claude-plan" ? ["auth", "login", "--claudeai"] : ["login"];
 }
 
 /** The command to type by hand when no window can be opened. */
 export function signInCommand(engine: SignInEngine): string {
+  if (engine === "gemini-plan") return "gemini";
   return engine === "claude-plan" ? "claude auth login" : "codex login";
 }
 
 /** The environment of the sign-in: without API keys, so the program signs in to the plan. */
 export function signInEnv(engine: SignInEngine, env: Env): Env {
+  if (engine === "gemini-plan") return geminiCliEnv(env);
   return engine === "claude-plan" ? claudeCliEnv(env) : codexCliEnv(env);
 }
 

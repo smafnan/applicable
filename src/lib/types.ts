@@ -514,10 +514,13 @@ export const DEFAULT_AI_MODEL: AiModelId = "claude-opus-5-5";
  *   program signed in on the computer that runs this app. No API key.
  * - "chatgpt-plan": the user's ChatGPT subscription, through the Codex
  *   program signed in on that computer. No API key.
+ * - "gemini-plan": the user's Google account, through the Gemini program
+ *   signed in on that computer. No API key.
  * - "local": a model that runs on that computer through Ollama. No account.
- * The last three only exist when the app runs on the user's own computer.
+ * All but "api" only exist when the app runs on the user's own computer.
+ * "Automatic" tries them in this order.
  */
-export const AI_ENGINES = ["api", "claude-plan", "chatgpt-plan", "local"] as const;
+export const AI_ENGINES = ["claude-plan", "chatgpt-plan", "gemini-plan", "api", "local"] as const;
 export type AiEngine = (typeof AI_ENGINES)[number];
 /** The choice in Settings: one engine, or "auto" for the first one that is ready. */
 export const ENGINE_CHOICES = ["auto", ...AI_ENGINES] as const;

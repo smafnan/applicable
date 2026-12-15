@@ -8,13 +8,18 @@ import {
   claudeCandidates,
   codexCandidates,
   defaultLocalModel,
+  geminiCandidates,
+  geminiHome,
+  geminiSignedIn,
   localEnginesAllowed,
   ollamaUrl,
   probeClaude,
   probeCodex,
+  probeGemini,
   probeOllama,
   readCodexModels,
   type ChatGptPlanState,
+  type GeminiPlanState,
   type OllamaModel,
 } from "./local-engines";
 
@@ -27,9 +32,17 @@ const NO_CODEX: ChatGptPlanState = { installed: false, signedIn: false, models: 
 const GPT = { id: "gpt-6.2-sol", name: "GPT-6.2-Sol" };
 const codex = (state: Partial<ChatGptPlanState>) => vi.spyOn(engines, "chatgptPlanState").mockResolvedValue({ ...NO_CODEX, ...state });
 
-// The tests never run the Codex installed on the computer that runs them.
+const NO_GEMINI: GeminiPlanState = { installed: false, signedIn: false, bin: null, command: null };
+const gemini = (state: Partial<GeminiPlanState>) => vi.spyOn(engines, "geminiPlanState").mockResolvedValue({ ...NO_GEMINI, ...state });
+
+// These tests are about this computer's engines, so they switch them back on
+// (src/test/setup.ts) and stand in for every program: none that is really
+// installed is ever run.
 beforeEach(() => {
+  vi.stubEnv("APPLICABLE_LOCAL_ENGINES", "1");
+  vi.spyOn(engines, "claudePlanState").mockResolvedValue({ installed: false, signedIn: false, plan: null, bin: null });
   codex({});
+  gemini({});
 });
 
 afterEach(() => {
@@ -135,6 +148,48 @@ describe("finding Codex", () => {
   });
 });
 
+describe("finding Gemini", () => {
+  const SCRIPT = "C:/Users/u/AppData/Roaming/npm/node_modules/@google/gemini-cli/bundle/gemini.js";
+  const files = (present: string[], texts: Record<string, string> = {}) => ({
+    exists: async (path: string) => present.includes(path.replace(/\\/g, "/")),
+    read: async (path: string) => texts[path.replace(/\\/g, "/")] ?? null,
+  });
+  const GOOGLE = '{ "security": { "auth": { "selectedType": "oauth-personal" } } }';
+
+  it("looks for its script in npm's folders, and takes a configured path as it is", () => {
+    expect(geminiCandidates({ APPLICABLE_GEMINI_BIN: "D:/tools/gemini.js" })).toEqual([{ bin: "D:/tools/gemini.js", command: "D:/tools/gemini.js" }]);
+    const win = geminiCandidates({ APPDATA: "C:/Users/u/AppData/Roaming" }, "win32", "C:/Program Files/nodejs/node.exe");
+    expect(win[0].bin.replace(/\\/g, "/")).toBe(SCRIPT);
+    expect(win[0].command.replace(/\\/g, "/")).toBe("C:/Users/u/AppData/Roaming/npm/gemini.cmd");
+    const mac = geminiCandidates({}, "darwin", "/opt/homebrew/bin/node");
+    expect(mac.every((c) => c.command === "gemini")).toBe(true);
+    expect(mac.some((c) => c.bin.replace(/\\/g, "/") === "/opt/homebrew/lib/node_modules/@google/gemini-cli/bundle/gemini.js")).toBe(true);
+    expect(geminiHome({ GEMINI_CLI_HOME: "D:/elsewhere" }).replace(/\\/g, "/")).toBe("D:/elsewhere/.gemini");
+  });
+
+  it("counts as signed in only when set to the Google sign-in with an account there", () => {
+    expect(geminiSignedIn(GOOGLE, '{"active":"someone@example.com","old":[]}', false)).toBe(true);
+    expect(geminiSignedIn(GOOGLE, null, true)).toBe(true);
+    // Comments are allowed in its settings file.
+    expect(geminiSignedIn('{\n  // my settings\n  "security": { "auth": { "selectedType": "oauth-personal" } }\n}', null, true)).toBe(true);
+    // Signed out again: the choice is kept but the account is gone.
+    expect(geminiSignedIn(GOOGLE, '{"active":null,"old":["someone@example.com"]}', false)).toBe(false);
+    // An API key would bill the key, not the account.
+    expect(geminiSignedIn('{ "security": { "auth": { "selectedType": "gemini-api-key" } } }', '{"active":"someone@example.com"}', true)).toBe(false);
+    expect(geminiSignedIn(null, null, true)).toBe(false);
+  });
+
+  it("reports what it found, and never the account", async () => {
+    const candidates = [{ bin: "C:/missing/gemini.js", command: "gemini" }, { bin: SCRIPT, command: "C:/Users/u/AppData/Roaming/npm/gemini.cmd" }];
+    const home = "C:/Users/u/.gemini";
+    const state = await probeGemini(candidates, home, files([SCRIPT], { [`${home}/settings.json`]: GOOGLE, [`${home}/google_accounts.json`]: '{"active":"someone@example.com"}' }));
+    expect(state).toEqual({ installed: true, signedIn: true, bin: SCRIPT, command: "C:/Users/u/AppData/Roaming/npm/gemini.cmd" });
+    expect(JSON.stringify(state)).not.toContain("someone");
+    expect(await probeGemini(candidates, home, files([SCRIPT]))).toMatchObject({ installed: true, signedIn: false });
+    expect(await probeGemini(candidates, home, files([]))).toEqual(NO_GEMINI);
+  });
+});
+
 describe("finding local models", () => {
   const tags = { models: [{ name: "qwen2.5vl:7b", size: 6e9, digest: "a", details: { parameter_size: "8.3B" } }, { name: "nomic-embed-text:latest", size: 3e8, digest: "b" }, { name: "bad name; rm", size: 1 }] };
   const ollama = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -181,21 +236,39 @@ describe("choosing the engine for a request", () => {
   const withModels = (...models: OllamaModel[]) => vi.spyOn(engines, "ollamaState").mockResolvedValue({ running: true, models, baseUrl: "http://127.0.0.1:11434" });
   const noOllama = () => vi.spyOn(engines, "ollamaState").mockResolvedValue({ running: false, models: [], baseUrl: "http://127.0.0.1:11434" });
 
-  it("automatic: an API key first, then the Claude plan, then the ChatGPT plan, then a local model", async () => {
+  it("automatic: the Claude plan first, then the ChatGPT plan, then Gemini, then an API key, then a local model", async () => {
     signedIn();
     codex({ installed: true, signedIn: true, models: [GPT], bin: "codex.exe" });
+    gemini({ installed: true, signedIn: true, bin: "gemini.js", command: "gemini" });
     withModels(model("qwen3:14b", 9e9));
-    expect(await resolveLlm(post({ "x-anthropic-key": KEY }))).toMatchObject({ engine: "api" });
-    expect(await resolveLlm(post({}))).toMatchObject({ engine: "claude-plan", model: "claude-opus-5-5" });
+    // A key no longer goes before a plan that is signed in, whether it is the user's or the server's.
+    expect(await resolveLlm(post({ "x-anthropic-key": KEY }))).toMatchObject({ engine: "claude-plan", model: "claude-opus-5-5" });
     vi.stubEnv("ANTHROPIC_API_KEY", KEY);
-    expect(await resolveLlm(post({}))).toMatchObject({ engine: "api" });
-    vi.unstubAllEnvs();
+    expect(await resolveLlm(post({}))).toMatchObject({ engine: "claude-plan" });
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
     signedOut();
-    expect(await resolveLlm(post({}))).toMatchObject({ engine: "chatgpt-plan", model: "codex-default", reads: { pdf: false, image: true } });
+    expect(await resolveLlm(post({ "x-anthropic-key": KEY }))).toMatchObject({ engine: "chatgpt-plan", model: "codex-default", reads: { pdf: false, image: true } });
     codex({ installed: true, signedIn: false, bin: "codex.exe" });
+    expect(await resolveLlm(post({ "x-anthropic-key": KEY }))).toMatchObject({ engine: "gemini-plan", model: "gemini-default", reads: { pdf: false, image: false } });
+    gemini({ installed: true, signedIn: false, bin: "gemini.js", command: "gemini" });
+    expect(await resolveLlm(post({ "x-anthropic-key": KEY }))).toMatchObject({ engine: "api" });
     expect(await resolveLlm(post({}))).toMatchObject({ engine: "local", model: "qwen3:14b" });
     noOllama();
     expect(await resolveLlm(post({}))).toMatchObject({ code: "no_api_key", message: expect.stringContaining("No AI engine is ready") });
+  });
+
+  it("uses Gemini only when it is signed in with Google, with the server's model if one is named", async () => {
+    gemini({ installed: true, signedIn: true, bin: "gemini.js", command: "gemini" });
+    expect(await resolveLlm(post({ "x-ai-engine": "gemini-plan", "x-anthropic-key": KEY }))).toMatchObject({ engine: "gemini-plan", model: "gemini-default" });
+    vi.stubEnv("APPLICABLE_GEMINI_MODEL", "gemini-3.5-flash");
+    expect(await resolveLlm(post({ "x-ai-engine": "gemini-plan" }))).toMatchObject({ engine: "gemini-plan", model: "gemini-3.5-flash" });
+    vi.stubEnv("APPLICABLE_GEMINI_MODEL", "--yolo; rm");
+    expect(await resolveLlm(post({ "x-ai-engine": "gemini-plan" }))).toMatchObject({ engine: "gemini-plan", model: "gemini-default" });
+    gemini({ installed: true, signedIn: false, bin: "gemini.js", command: "gemini" });
+    expect(await resolveLlm(post({ "x-ai-engine": "gemini-plan" }))).toMatchObject({ code: "engine_unavailable", message: expect.stringContaining("Sign in with Google") });
+    gemini({});
+    expect(await resolveLlm(post({ "x-ai-engine": "gemini-plan" }))).toMatchObject({ code: "engine_unavailable", message: expect.stringContaining("was not found") });
+    expect(await resolveLlm(post({ "x-ai-engine": "gemini-plan" }, "https://applicable.example/api/tailor"))).toMatchObject({ message: expect.stringContaining("your own computer") });
   });
 
   it("a named engine is used even when a key is there, with the chosen model", async () => {
@@ -261,10 +334,12 @@ describe("the status endpoint", () => {
     vi.spyOn(engines, "claudePlanState").mockResolvedValue({ installed: true, signedIn: true, plan: "max", bin: "C:/Users/someone/.local/bin/claude.exe" });
     vi.spyOn(engines, "ollamaState").mockResolvedValue({ running: true, models: [model("qwen3:14b", 9e9, { vision: false })], baseUrl: "http://127.0.0.1:11434" });
     codex({ installed: true, signedIn: true, models: [GPT], bin: "C:/Users/someone/AppData/Roaming/npm/codex.exe" });
+    gemini({ installed: true, signedIn: true, bin: "C:/Users/someone/AppData/Roaming/npm/node_modules/@google/gemini-cli/bundle/gemini.js", command: "C:/Users/someone/AppData/Roaming/npm/gemini.cmd" });
     const body = await get(local());
     expect(body.local).toEqual({
       claudePlan: { installed: true, signedIn: true, plan: "max", usage: null },
       chatgptPlan: { installed: true, signedIn: true, models: [GPT] },
+      geminiPlan: { installed: true, signedIn: true },
       ollama: { running: true, models: [{ name: "qwen3:14b", sizeBytes: 9e9, parameters: "", vision: false }], defaultModel: "qwen3:14b" },
     });
     expect(JSON.stringify(body)).not.toContain("someone");

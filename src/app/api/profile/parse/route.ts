@@ -2,6 +2,7 @@ import { z } from "zod";
 import { toErrorBody } from "@/lib/ai/llm";
 import { parseProfile } from "@/lib/ai/pipeline";
 import { extractTextInWorker } from "@/lib/ingest/isolated";
+import { engineSubject } from "@/lib/engine-labels";
 import { MAX_FILE_BYTES } from "@/lib/ingest/limits";
 import { checkAccess, jsonError } from "@/lib/server/access";
 import { BAD_REQUEST, engineSeconds, hostLimitedSeconds, ndjsonStream, resolveLlm } from "@/lib/server/ai";
@@ -43,7 +44,7 @@ export async function POST(req: Request): Promise<Response> {
       if (needsPages && llm.reads?.pdf === false) {
         return jsonError({
           code: "unsupported_file",
-          message: `This PDF is a scan without selectable text, which ${llm.engine === "chatgpt-plan" ? "the ChatGPT engine" : "the local model"} cannot read. Upload a PDF with selectable text or a Word file, paste the text, or switch to Claude in Settings.`,
+          message: `This PDF is a scan without selectable text, which ${engineSubject(llm.engine).replace(/^T/, "t")} cannot read. Upload a PDF with selectable text or a Word file, paste the text, or switch to Claude in Settings.`,
         });
       }
       input = {

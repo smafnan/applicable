@@ -18,10 +18,12 @@ import { engineOptions, gptModelOptions, localModelOptions } from "./engines";
 
 /** How long Settings keeps watching for a sign-in to finish. */
 const SIGN_IN_WATCH_MS = 3 * 60_000;
-const SIGN_IN_NAME: Record<SignInEngine, string> = { "claude-plan": "Claude", "chatgpt-plan": "ChatGPT" };
+const SIGN_IN_NAME: Record<SignInEngine, string> = { "claude-plan": "Claude", "chatgpt-plan": "ChatGPT", "gemini-plan": "Google" };
+/** The part of the status that says whether the engine's program is installed and signed in. */
+const SIGN_IN_STATE = { "claude-plan": "claudePlan", "chatgpt-plan": "chatgptPlan", "gemini-plan": "geminiPlan" } as const satisfies Record<SignInEngine, string>;
 
 /**
- * Opens Claude Code's or Codex's own sign-in in a terminal window, then
+ * Opens Claude Code's, Codex's or Gemini's own sign-in in a terminal window, then
  * watches the status until the user has signed in there (or gives up quietly
  * after a few minutes). The app itself never handles the login.
  */
@@ -39,7 +41,7 @@ function useSignIn() {
 
   const start = async (engine: SignInEngine) => {
     const name = SIGN_IN_NAME[engine];
-    const signedIn = (s: Awaited<ReturnType<typeof refreshStatus>>) => (engine === "claude-plan" ? s?.local?.claudePlan.signedIn : s?.local?.chatgptPlan.signedIn);
+    const signedIn = (s: Awaited<ReturnType<typeof refreshStatus>>) => s?.local?.[SIGN_IN_STATE[engine]]?.signedIn;
     stop();
     setPending(engine);
     try {
@@ -51,7 +53,11 @@ function useSignIn() {
         return;
       }
       toast.info(
-        res.opened ? `A sign-in window opened. Finish signing in to ${name} there.` : `Open a terminal and run “${res.command}”, then come back here.`,
+        res.opened
+          ? engine === "gemini-plan"
+            ? "Gemini opened in a new window. Choose “Sign in with Google” there and finish in your browser."
+            : `A sign-in window opened. Finish signing in to ${name} there.`
+          : `Open a terminal and run “${res.command}”, then come back here.`,
         { description: "This page notices when you are done." },
       );
       const until = Date.now() + SIGN_IN_WATCH_MS;
@@ -73,7 +79,7 @@ function useSignIn() {
   return { pending, start };
 }
 
-/** Where the AI runs: the user's Claude or ChatGPT plan, a model on this computer, or an API key. */
+/** Where the AI runs: the user's Claude or ChatGPT plan, their Google account, an API key, or a model on this computer. */
 function EngineCard() {
   const settings = useAppStore((s) => s.settings);
   const ai = useAiStatus();
@@ -87,7 +93,7 @@ function EngineCard() {
   const options = local ? engineOptions(local, { apiKey: settings.apiKey, serverKey, localModel: settings.localModel, gptModel: settings.gptModel }) : [];
   // An app that is installed but signed out gets a button that opens its own sign-in.
   const signIns = SIGN_IN_ENGINES.filter((e) => {
-    const app = e === "claude-plan" ? local?.claudePlan : local?.chatgptPlan;
+    const app = local?.[SIGN_IN_STATE[e]];
     return !!app?.installed && !app.signedIn;
   });
   const choice = local ? settings.engine : "api";

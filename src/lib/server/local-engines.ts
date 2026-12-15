@@ -1,7 +1,7 @@
 /**
  * The engines that run on the computer the app runs on: the user's Claude plan
- * (through Claude Code), the user's ChatGPT plan (through Codex) and a local
- * model (through Ollama).
+ * (through Claude Code), the user's ChatGPT plan (through Codex), the user's
+ * Google account (through Gemini) and a local model (through Ollama).
  *
  * They act with what belongs to whoever runs the server: a signed-in account,
  * the computer's processor. So they exist only when the server is
@@ -9,6 +9,7 @@
  * hosted deployment they are off and never looked for.
  */
 import { execFile } from "node:child_process";
+import { access, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { GptModelInfo, LocalEnginesStatus, LocalModelInfo } from "@/lib/api-types";
@@ -164,6 +165,18 @@ const CODEX_TARGETS: Record<string, string> = {
   "linux-arm64": "aarch64-unknown-linux-musl",
 };
 
+/** The folders npm installs global packages into: the configured prefix, then the usual places. */
+export function npmRoots(env: Record<string, string | undefined> = process.env, platform: string = process.platform, execPath: string = process.execPath): string[] {
+  const win = platform === "win32";
+  const prefix = env.npm_config_prefix?.trim();
+  return [
+    ...(prefix ? [win ? join(prefix, "node_modules") : join(prefix, "lib", "node_modules")] : []),
+    ...(win
+      ? [...(env.APPDATA ? [join(env.APPDATA, "npm", "node_modules")] : []), join(dirname(execPath), "node_modules")]
+      : [join(dirname(dirname(execPath)), "lib", "node_modules"), "/usr/local/lib/node_modules", "/opt/homebrew/lib/node_modules"]),
+  ];
+}
+
 /**
  * Where Codex may be: the configured path, then the program inside an npm
  * install. On Windows the npm command is a .cmd file, which cannot be started
@@ -179,13 +192,7 @@ export function codexCandidates(
   const set = env.APPLICABLE_CODEX_BIN?.trim();
   if (set) return [set];
   const win = platform === "win32";
-  const prefix = env.npm_config_prefix?.trim();
-  const roots = [
-    ...(prefix ? [win ? join(prefix, "node_modules") : join(prefix, "lib", "node_modules")] : []),
-    ...(win
-      ? [...(env.APPDATA ? [join(env.APPDATA, "npm", "node_modules")] : []), join(dirname(execPath), "node_modules")]
-      : [join(dirname(dirname(execPath)), "lib", "node_modules"), "/usr/local/lib/node_modules", "/opt/homebrew/lib/node_modules"]),
-  ];
+  const roots = npmRoots(env, platform, execPath);
   const target = CODEX_TARGETS[`${platform}-${arch}`];
   const exe = win ? "codex.exe" : "codex";
   const found: string[] = win ? [] : ["codex"];
@@ -246,10 +253,95 @@ export function chatgptPlanState(now: number = Date.now()): Promise<ChatGptPlanS
   return codexCache.value;
 }
 
+/* ---------------- Gemini (Google account) ---------------- */
+
+export interface GeminiPlanState {
+  installed: boolean;
+  signedIn: boolean;
+  /** The program's script, to run for the calls themselves. */
+  bin: string | null;
+  /** The command that opens the program in a terminal, for its sign-in. */
+  command: string | null;
+}
+
+export interface GeminiCandidate {
+  bin: string;
+  command: string;
+}
+
+/**
+ * Where Gemini may be: the configured path, then its script inside an npm
+ * install. The script is run with Node directly, because on Windows the npm
+ * command is a .cmd file, which cannot be started without a shell.
+ */
+export function geminiCandidates(
+  env: Record<string, string | undefined> = process.env,
+  platform: string = process.platform,
+  execPath: string = process.execPath,
+): GeminiCandidate[] {
+  const set = env.APPLICABLE_GEMINI_BIN?.trim();
+  if (set) return [{ bin: set, command: set }];
+  const win = platform === "win32";
+  return npmRoots(env, platform, execPath).map((root) => ({
+    bin: join(root, "@google", "gemini-cli", "bundle", "gemini.js"),
+    // npm puts the command next to node_modules on Windows; elsewhere it is on the PATH.
+    command: win ? join(dirname(root), "gemini.cmd") : "gemini",
+  }));
+}
+
+/** The folder Gemini keeps its settings in. */
+export function geminiHome(env: Record<string, string | undefined> = process.env): string {
+  return join(env.GEMINI_CLI_HOME?.trim() || homedir(), ".gemini");
+}
+
+/**
+ * Whether Gemini is set to sign in with Google and an account is signed in.
+ * `settings` is its settings file and `accounts` its note of the signed-in
+ * account; `hasLogin` says whether a stored login exists. Only yes or no is
+ * kept: not the account's address, and the stored login is never opened.
+ */
+export function geminiSignedIn(settings: string | null, accounts: string | null, hasLogin: boolean): boolean {
+  // Read by pattern: the settings file may hold comments, which plain JSON does not allow.
+  if (!settings || !/"selectedType"\s*:\s*"oauth-personal"/.test(settings)) return false;
+  return hasLogin || /"active"\s*:\s*"[^"]+"/.test(accounts ?? "");
+}
+
+export interface GeminiFiles {
+  exists(path: string): Promise<boolean>;
+  read(path: string): Promise<string | null>;
+}
+
+const geminiFiles: GeminiFiles = {
+  exists: (path) => access(path).then(() => true, () => false),
+  read: (path) => readFile(path, "utf8").catch(() => null),
+};
+
+/** Looks for Gemini's script, and reads from its settings folder whether it is signed in with Google. Nothing is run. */
+export async function probeGemini(candidates: GeminiCandidate[], home: string = geminiHome(), files: GeminiFiles = geminiFiles): Promise<GeminiPlanState> {
+  for (const { bin, command } of candidates) {
+    if (!(await files.exists(bin))) continue;
+    const [settings, accounts, hasLogin] = await Promise.all([
+      files.read(join(home, "settings.json")),
+      files.read(join(home, "google_accounts.json")),
+      files.exists(join(home, "oauth_creds.json")),
+    ]);
+    return { installed: true, signedIn: geminiSignedIn(settings, accounts, hasLogin), bin, command };
+  }
+  return { installed: false, signedIn: false, bin: null, command: null };
+}
+
+let geminiCache: Cached<GeminiPlanState> | null = null;
+
+export function geminiPlanState(now: number = Date.now()): Promise<GeminiPlanState> {
+  if (!geminiCache || now - geminiCache.at > FRESH_MS) geminiCache = { at: now, value: probeGemini(geminiCandidates()) };
+  return geminiCache.value;
+}
+
 /** After a sign-in window was opened: the next status asks the programs again. */
 export function forgetSignIns(): void {
   claudeCache = null;
   codexCache = null;
+  geminiCache = null;
 }
 
 /* ---------------- Ollama ---------------- */
@@ -344,6 +436,7 @@ export function ollamaState(now: number = Date.now()): Promise<OllamaState> {
 export function forgetLocalEngines(): void {
   claudeCache = null;
   codexCache = null;
+  geminiCache = null;
   ollamaCache = null;
   shown.clear();
 }
@@ -369,10 +462,11 @@ export function defaultLocalModel(models: OllamaModel[], env: Record<string, str
 }
 
 /** What the Settings page shows about this computer's engines. */
-export function localEnginesStatus(claude: ClaudePlanState, ollama: OllamaState, chatgpt: ChatGptPlanState): LocalEnginesStatus {
+export function localEnginesStatus(claude: ClaudePlanState, ollama: OllamaState, chatgpt: ChatGptPlanState, gemini: Pick<GeminiPlanState, "installed" | "signedIn">): LocalEnginesStatus {
   return {
     claudePlan: { installed: claude.installed, signedIn: claude.signedIn, plan: claude.plan, usage: claude.signedIn ? lastPlanUsage() : null },
     chatgptPlan: { installed: chatgpt.installed, signedIn: chatgpt.signedIn, models: chatgpt.models },
+    geminiPlan: { installed: gemini.installed, signedIn: gemini.signedIn },
     ollama: {
       running: ollama.running,
       models: ollama.models.map(({ name, sizeBytes, parameters, vision }) => ({ name, sizeBytes, parameters, vision })),

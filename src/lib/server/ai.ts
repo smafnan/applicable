@@ -3,13 +3,14 @@ import type { z } from "zod";
 import { HEADER_API_KEY, HEADER_ENGINE, HEADER_GPT_MODEL, HEADER_LOCAL_MODEL, HEADER_MODEL, type ApiErrorBody, type StatusResponse, type StreamEvent } from "@/lib/api-types";
 import { createClaudeCliLlm } from "@/lib/ai/claude-cli";
 import { createCodexCliLlm } from "@/lib/ai/codex-cli";
+import { createGeminiCliLlm } from "@/lib/ai/gemini-cli";
 import { createAnthropicLlm, toErrorBody, type Llm } from "@/lib/ai/llm";
 import { createOllamaLlm } from "@/lib/ai/ollama";
 import type { StepContext } from "@/lib/ai/pipeline";
 import { AI_MODELS, DEFAULT_AI_MODEL, ENGINE_CHOICES, type EngineChoice } from "@/lib/types";
 import { accessCodeRequired, checkAccess, jsonError } from "./access";
 import { MB, readJsonBody, RequestError } from "./body";
-import { chatgptPlanState, claudePlanState, defaultLocalModel, localEnginesAllowed, localEnginesStatus, ollamaState } from "./local-engines";
+import { chatgptPlanState, claudePlanState, defaultLocalModel, geminiPlanState, localEnginesAllowed, localEnginesStatus, ollamaState } from "./local-engines";
 
 const isModel = (id: string | null | undefined): id is string => !!id && AI_MODELS.some((m) => m.id === id);
 
@@ -20,7 +21,7 @@ export function defaultModel(): string {
 
 const NOT_THIS_COMPUTER: ApiErrorBody = {
   code: "engine_unavailable",
-  message: "Your Claude or ChatGPT plan and local models can only be used when Applicable runs on your own computer. Here, add a Claude API key in Settings.",
+  message: "Your Claude or ChatGPT plan, your Google account and local models can only be used when Applicable runs on your own computer. Here, add a Claude API key in Settings.",
 };
 
 function claudeModel(req: Request): string {
@@ -69,6 +70,19 @@ async function gptLlm(req: Request): Promise<Llm | ApiErrorBody> {
   return createCodexCliLlm({ model: asked || null, bin: codex.bin });
 }
 
+/** The user's Google account, through Gemini on this computer. The model is Gemini's own default unless the server names one. */
+async function geminiLlm(): Promise<Llm | ApiErrorBody> {
+  const gemini = await geminiPlanState();
+  if (!gemini.installed || !gemini.bin) {
+    return { code: "engine_unavailable", message: "Gemini was not found on this computer. Install it with “npm install -g @google/gemini-cli” and sign in with your Google account, or pick another engine in Settings." };
+  }
+  if (!gemini.signedIn) {
+    return { code: "engine_unavailable", message: "Gemini on this computer is not signed in with Google. In Settings, choose Sign in with Google, then try again." };
+  }
+  const named = process.env.APPLICABLE_GEMINI_MODEL?.trim();
+  return createGeminiCliLlm({ model: named && /^[\w.:-]{1,80}$/.test(named) ? named : null, bin: gemini.bin });
+}
+
 /** A model on this computer, through Ollama. Only an installed model is ever asked for. */
 async function localLlm(req: Request): Promise<Llm | ApiErrorBody> {
   const ollama = await ollamaState();
@@ -97,24 +111,28 @@ async function localLlm(req: Request): Promise<Llm | ApiErrorBody> {
 }
 
 /**
- * The engine for this request. Settings names one, or "auto": an API key if
- * there is one (the user's, then the server's), else the Claude plan of this
- * computer, else its ChatGPT plan, else a local model.
+ * The engine for this request. Settings names one, or "auto": the Claude plan
+ * of this computer, else its ChatGPT plan, else its Google account (Gemini),
+ * else an API key (the user's, then the server's), else a local model. Away
+ * from the user's own computer only the API key exists.
  */
 export async function resolveLlm(req: Request): Promise<Llm | ApiErrorBody> {
   const asked = req.headers.get(HEADER_ENGINE)?.trim().toLowerCase();
   const choice: EngineChoice = ENGINE_CHOICES.find((c) => c === asked) ?? "auto";
   const hasKey = !!(req.headers.get(HEADER_API_KEY)?.trim() || process.env.ANTHROPIC_API_KEY?.trim());
-  if (choice === "api" || (choice === "auto" && hasKey)) return apiLlm(req);
+  if (choice === "api") return apiLlm(req);
   if (!localEnginesAllowed(req)) return choice === "auto" ? apiLlm(req) : NOT_THIS_COMPUTER;
   if (choice === "claude-plan") return planLlm(req);
   if (choice === "chatgpt-plan") return gptLlm(req);
+  if (choice === "gemini-plan") return geminiLlm();
   if (choice === "local") return localLlm(req);
   if ((await claudePlanState()).signedIn) return planLlm(req);
   if ((await chatgptPlanState()).signedIn) return gptLlm(req);
+  if ((await geminiPlanState()).signedIn) return geminiLlm();
+  if (hasKey) return apiLlm(req);
   const ollama = await ollamaState();
   if (ollama.running && ollama.models.length) return localLlm(req);
-  return { code: "no_api_key", message: "No AI engine is ready yet. Open Settings to use your Claude or ChatGPT plan, a local model or an API key." };
+  return { code: "no_api_key", message: "No AI engine is ready yet. Open Settings to use your Claude or ChatGPT plan, your Google account, an API key or a local model." };
 }
 
 /** What the browser is told about how this server can reach a model. */
@@ -126,7 +144,7 @@ export async function statusFor(req: Request): Promise<StatusResponse> {
   };
   // What this computer has installed is told only to this computer's own page
   // (and, where an access code is set, only with the code).
-  if (localEnginesAllowed(req) && !checkAccess(req)) body.local = localEnginesStatus(...(await Promise.all([claudePlanState(), ollamaState(), chatgptPlanState()])));
+  if (localEnginesAllowed(req) && !checkAccess(req)) body.local = localEnginesStatus(...(await Promise.all([claudePlanState(), ollamaState(), chatgptPlanState(), geminiPlanState()])));
   return body;
 }
 

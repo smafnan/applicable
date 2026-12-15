@@ -35,7 +35,7 @@ export const HEADER_GPT_MODEL = "x-ai-gpt-model";
 /* ---------------- errors + stream events ---------------- */
 
 export type ApiErrorCode =
-  | "no_api_key" // no engine is set up: no key, no Claude or ChatGPT plan, no local model
+  | "no_api_key" // no engine is set up: no plan or Google account signed in, no key, no local model
   | "engine_unavailable" // the chosen engine cannot run: not installed, signed out, not running, or not on this server
   | "invalid_api_key"
   | "access_denied" // missing/wrong access code
@@ -119,6 +119,12 @@ export interface LocalEnginesStatus {
     /** The models the plan offers, most recommended first. */
     models: GptModelInfo[];
   };
+  geminiPlan: {
+    /** Google's Gemini program is installed on this computer. */
+    installed: boolean;
+    /** Set to sign in with Google, with an account signed in (an API key does not count). */
+    signedIn: boolean;
+  };
   ollama: {
     running: boolean;
     models: LocalModelInfo[];
@@ -130,7 +136,7 @@ export interface LocalEnginesStatus {
 /* ---------------- POST /api/engines/sign-in ---------------- */
 
 /** The engines whose own sign-in the app can open on this computer. */
-export const SIGN_IN_ENGINES = ["claude-plan", "chatgpt-plan"] as const;
+export const SIGN_IN_ENGINES = ["claude-plan", "chatgpt-plan", "gemini-plan"] as const;
 export type SignInEngine = (typeof SIGN_IN_ENGINES)[number];
 
 export interface SignInResponse {

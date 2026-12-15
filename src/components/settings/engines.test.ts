@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { LocalEnginesStatus } from "@/lib/api-types";
-import { chatgptOption, engineOptions, formatModelSize, gptModelOptions, localModelOptions, localOption, planOption, usageLine } from "./engines";
+import { chatgptOption, engineOptions, formatModelSize, geminiOption, gptModelOptions, localModelOptions, localOption, planOption, usageLine } from "./engines";
 
 const model = { name: "qwen3.5:9b", sizeBytes: 6_600_000_000, parameters: "9B", vision: true };
 const local = (
-  over: { plan?: Partial<LocalEnginesStatus["claudePlan"]>; gpt?: Partial<LocalEnginesStatus["chatgptPlan"]>; ollama?: Partial<LocalEnginesStatus["ollama"]> } = {},
+  over: {
+    plan?: Partial<LocalEnginesStatus["claudePlan"]>;
+    gpt?: Partial<LocalEnginesStatus["chatgptPlan"]>;
+    gemini?: Partial<LocalEnginesStatus["geminiPlan"]>;
+    ollama?: Partial<LocalEnginesStatus["ollama"]>;
+  } = {},
 ): LocalEnginesStatus => ({
   claudePlan: { installed: true, signedIn: true, plan: "max", usage: null, ...over.plan },
   chatgptPlan: { installed: true, signedIn: true, models: [{ id: "gpt-6.2-sol", name: "GPT-6.2-Sol" }], ...over.gpt },
+  geminiPlan: { installed: true, signedIn: true, ...over.gemini },
   ollama: { running: true, models: [model], defaultModel: model.name, ...over.ollama },
 });
 
@@ -70,21 +76,48 @@ describe("chatgptOption", () => {
   });
 });
 
+describe("geminiOption", () => {
+  it("is ready when Gemini is signed in with Google, and says what it cannot do", () => {
+    const o = geminiOption(local().geminiPlan);
+    expect(o).toMatchObject({ value: "gemini-plan", ready: true, status: { text: "Ready", tone: "matched" } });
+    expect(o.description).toContain("text only");
+    expect(o.description).not.toMatch(/\bfree\b|unlimited/i);
+  });
+
+  it("points to the sign-in button when signed out, and to the install when missing", () => {
+    expect(geminiOption({ installed: true, signedIn: false })).toMatchObject({ ready: false, status: { text: "Signed out" }, description: expect.stringContaining("Sign in with Google") });
+    expect(geminiOption({ installed: false, signedIn: false })).toMatchObject({ ready: false, status: { text: "Not installed" }, description: expect.stringContaining("npm install -g @google/gemini-cli") });
+    // A status from before this engine existed.
+    expect(geminiOption(undefined)).toMatchObject({ ready: false, status: { text: "Not installed" } });
+  });
+});
+
 describe("engineOptions", () => {
   const none = { apiKey: "", serverKey: false, localModel: "" };
 
-  it("lists automatic first, the plans next and the local model last, and says what automatic would use", () => {
+  it("lists automatic first, then the engines in the order automatic tries them, and says what it would use", () => {
     const [auto, ...rest] = engineOptions(local(), none);
-    expect(rest.map((o) => o.value)).toEqual(["claude-plan", "chatgpt-plan", "api", "local"]);
+    expect(rest.map((o) => o.value)).toEqual(["claude-plan", "chatgpt-plan", "gemini-plan", "api", "local"]);
     expect(auto).toMatchObject({ value: "auto", ready: true, status: { text: "Picks: Claude plan" } });
-    expect(engineOptions(local(), { ...none, apiKey: "sk-ant-x" })[0].status.text).toBe("Picks: Claude API key");
+    expect(auto.description).toContain("your Claude plan, then your ChatGPT plan, then your Google account, then an API key, then a model on this computer");
+    // A key no longer goes before a plan that is signed in.
+    expect(engineOptions(local(), { ...none, apiKey: "sk-ant-x" })[0].status.text).toBe("Picks: Claude plan");
     expect(engineOptions(local({ plan: { signedIn: false } }), none)[0].status.text).toBe("Picks: ChatGPT plan");
-    expect(engineOptions(local({ plan: { signedIn: false }, gpt: { signedIn: false, models: [] } }), none)[0].status.text).toBe("Picks: Model on this computer");
+    const noPlans = { plan: { signedIn: false }, gpt: { signedIn: false, models: [] } };
+    expect(engineOptions(local(noPlans), none)[0].status.text).toBe("Picks: Google account (Gemini)");
+    const noAccounts = { ...noPlans, gemini: { signedIn: false } };
+    expect(engineOptions(local(noAccounts), { ...none, apiKey: "sk-ant-x" })[0].status.text).toBe("Picks: Claude API key");
+    expect(engineOptions(local(noAccounts), none)[0].status.text).toBe("Picks: Model on this computer");
   });
 
   it("says so when nothing is ready", () => {
     const [auto] = engineOptions(
-      local({ plan: { installed: false, signedIn: false }, gpt: { installed: false, signedIn: false, models: [] }, ollama: { running: false, models: [], defaultModel: null } }),
+      local({
+        plan: { installed: false, signedIn: false },
+        gpt: { installed: false, signedIn: false, models: [] },
+        gemini: { installed: false, signedIn: false },
+        ollama: { running: false, models: [], defaultModel: null },
+      }),
       none,
     );
     expect(auto).toMatchObject({ ready: false, status: { text: "Nothing ready yet", tone: "attention" } });

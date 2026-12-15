@@ -55,18 +55,20 @@ describe("AI status", () => {
 
   describe("on the user's own computer, where the Claude plan and a local model can be used", () => {
     const noKey: StatusResponse = { ...serverWithKey, serverKey: false };
-    const here = (claude: boolean, models: string[] | null, gpt = false): StatusResponse => ({
+    const here = (claude: boolean, models: string[] | null, gpt = false, gemini = false): StatusResponse => ({
       ...noKey,
       local: {
         claudePlan: { installed: true, signedIn: claude, plan: claude ? "max" : null, usage: null },
         chatgptPlan: { installed: true, signedIn: gpt, models: gpt ? [{ id: "gpt-6.2-sol", name: "GPT-6.2-Sol" }] : [] },
+        geminiPlan: { installed: true, signedIn: gemini },
         ollama: { running: models !== null, models: (models ?? []).map((name) => ({ name, sizeBytes: 1, parameters: "", vision: false })), defaultModel: models?.[0] ?? null },
       },
     });
     const status = (server: StatusResponse, extra: Partial<Parameters<typeof aiStatusFrom>[0]> = {}) => aiStatusFrom({ hydrated: true, apiKey: "", accessCode: "", server, ...extra });
 
-    it("automatic: a key first, then the Claude plan, then a local model", () => {
-      expect(status(here(true, ["qwen3.5:9b"]), { apiKey: "sk-ant-x" })).toMatchObject({ ready: true, engine: "api", keySource: "user" });
+    it("automatic: the Claude plan first, even with a key; then a key before a local model", () => {
+      expect(status(here(true, ["qwen3.5:9b"]), { apiKey: "sk-ant-x" })).toMatchObject({ ready: true, engine: "claude-plan", keySource: null });
+      expect(status(here(false, ["qwen3.5:9b"]), { apiKey: "sk-ant-x" })).toMatchObject({ ready: true, engine: "api", keySource: "user" });
       expect(status(here(true, ["qwen3.5:9b"]))).toMatchObject({ ready: true, engine: "claude-plan", keySource: null, needsKey: false });
       expect(status(here(false, ["qwen3.5:9b"]))).toMatchObject({ ready: true, engine: "local" });
       // Nothing is ready: on this computer that is not a call for an API key.
@@ -94,6 +96,14 @@ describe("AI status", () => {
       expect(status(here(true, null, false), { engine: "chatgpt-plan" })).toMatchObject({ ready: false, needsEngine: true });
       expect(status(here(true, null, true), { engine: "chatgpt-plan", gptModel: "gpt-retired" })).toMatchObject({ ready: false, needsEngine: true });
       expect(status(here(true, null, true), { engine: "chatgpt-plan", gptModel: "gpt-6.2-sol" })).toMatchObject({ ready: true });
+    });
+
+    it("Gemini comes after the ChatGPT plan and before a key and a local model", () => {
+      expect(status(here(true, ["qwen3.5:9b"], true, true))).toMatchObject({ ready: true, engine: "claude-plan" });
+      expect(status(here(false, ["qwen3.5:9b"], true, true))).toMatchObject({ ready: true, engine: "chatgpt-plan" });
+      expect(status(here(false, ["qwen3.5:9b"], false, true), { apiKey: "sk-ant-x" })).toMatchObject({ ready: true, engine: "gemini-plan", keySource: null });
+      expect(status(here(true, null, true, true), { engine: "gemini-plan" })).toMatchObject({ ready: true, engine: "gemini-plan" });
+      expect(status(here(true, null, true, false), { engine: "gemini-plan" })).toMatchObject({ ready: false, needsEngine: true });
     });
 
     it("elsewhere, a choice made for another computer counts as automatic", () => {

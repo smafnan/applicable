@@ -1,8 +1,17 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as signInRoute } from "@/app/api/engines/sign-in/route";
 import * as engines from "./local-engines";
 import * as signIn from "./sign-in";
 import { openSignIn, signInArgs, signInEnv, terminalLaunch } from "./sign-in";
+
+// The route is for this computer's engines, which are off in tests by default
+// (src/test/setup.ts). Every program is stood in for: none is really run.
+beforeEach(() => {
+  vi.stubEnv("APPLICABLE_LOCAL_ENGINES", "1");
+  vi.spyOn(engines, "claudePlanState").mockResolvedValue({ installed: false, signedIn: false, plan: null, bin: null });
+  vi.spyOn(engines, "chatgptPlanState").mockResolvedValue({ installed: false, signedIn: false, models: [], bin: null });
+  vi.spyOn(engines, "geminiPlanState").mockResolvedValue({ installed: false, signedIn: false, bin: null, command: null });
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -16,6 +25,12 @@ describe("opening a program's own sign-in", () => {
     expect(signInArgs("chatgpt-plan")).toEqual(["login"]);
     expect(signInEnv("claude-plan", { PATH: "p", ANTHROPIC_API_KEY: "k" })).toEqual({ PATH: "p" });
     expect(signInEnv("chatgpt-plan", { PATH: "p", OPENAI_API_KEY: "k" })).toEqual({ PATH: "p" });
+    // Gemini has no sign-in command: it is started as it is, and offers the sign-in itself.
+    expect(signInArgs("gemini-plan")).toEqual([]);
+    expect(signInEnv("gemini-plan", { PATH: "p", GEMINI_API_KEY: "k" })).toEqual({ PATH: "p", GEMINI_CLI_NO_RELAUNCH: "true" });
+    expect(terminalLaunch("C:\\Users\\u\\AppData\\Roaming\\npm\\gemini.cmd", signInArgs("gemini-plan"), "win32", {})?.args).toEqual([
+      '/d /c start "Sign in" cmd.exe /k ""C:\\Users\\u\\AppData\\Roaming\\npm\\gemini.cmd" "',
+    ]);
   });
 
   it("opens a terminal that stays open on Windows and macOS, and none elsewhere", () => {
@@ -86,6 +101,18 @@ describe("the sign-in route", () => {
     vi.useRealTimers();
   });
 
+  it("opens Gemini itself, through the command that starts it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
+    const open = vi.spyOn(signIn, "openSignIn").mockResolvedValue(true);
+    vi.spyOn(engines, "geminiPlanState").mockResolvedValue({ installed: true, signedIn: false, bin: "C:/npm/node_modules/@google/gemini-cli/bundle/gemini.js", command: "C:/npm/gemini.cmd" });
+    expect(await (await post({ engine: "gemini-plan" })).json()).toEqual({ opened: true, command: "gemini" });
+    expect(open).toHaveBeenCalledWith("gemini-plan", "C:/npm/gemini.cmd");
+    vi.spyOn(engines, "geminiPlanState").mockResolvedValue({ installed: false, signedIn: false, bin: null, command: null });
+    expect(await (await post({ engine: "gemini-plan" })).json()).toMatchObject({ code: "engine_unavailable", message: "Gemini is not installed on this computer." });
+    vi.useRealTimers();
+  });
+
   it("does nothing for a program that is signed in already or missing", async () => {
     const open = vi.spyOn(signIn, "openSignIn").mockResolvedValue(true);
     vi.spyOn(engines, "claudePlanState").mockResolvedValue({ installed: true, signedIn: true, plan: "max", bin: "claude" });
@@ -97,7 +124,7 @@ describe("the sign-in route", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("is only for the app's own page on this computer, and only for the two known programs", async () => {
+  it("is only for the app's own page on this computer, and only for the known programs", async () => {
     const open = vi.spyOn(signIn, "openSignIn").mockResolvedValue(true);
     const state = codexOut();
     // Another website, a page without the browser's marks, a hosted copy of the app.
@@ -106,8 +133,8 @@ describe("the sign-in route", () => {
     expect((await post({ engine: "chatgpt-plan" }, {}, "https://applicable.example/api/engines/sign-in")).status).toBe(503);
     vi.stubEnv("NETLIFY", "true");
     expect((await post({ engine: "chatgpt-plan" })).status).toBe(503);
-    vi.unstubAllEnvs();
-    // Anything but one of the two names, or a body that is not JSON.
+    vi.stubEnv("NETLIFY", "");
+    // Anything but one of the known names, or a body that is not JSON.
     expect((await post({ engine: "local" })).status).toBe(400);
     expect((await post({ engine: "chatgpt-plan", bin: "calc.exe" })).status).toBe(400);
     expect((await post({ engine: "chatgpt-plan" }, { "content-type": "text/plain" })).status).toBe(400);

@@ -96,6 +96,32 @@ export function chatgptOption(plan: LocalEnginesStatus["chatgptPlan"], chosenMod
   };
 }
 
+export function geminiOption(plan: LocalEnginesStatus["geminiPlan"] | undefined): EngineOption {
+  const base = { value: "gemini-plan" as const, label: "Your Google account (Gemini)" };
+  if (!plan?.installed) {
+    return {
+      ...base,
+      ready: false,
+      status: { text: "Not installed", tone: "neutral" },
+      description: "Uses Google’s Gemini app on this computer, signed in with your Google account. Install it with “npm install -g @google/gemini-cli”, then check again.",
+    };
+  }
+  if (!plan.signedIn) {
+    return {
+      ...base,
+      ready: false,
+      status: { text: "Signed out", tone: "attention" },
+      description: "Gemini is installed but not signed in with Google. Choose “Sign in with Google” below, and pick the Google sign-in in the window that opens.",
+    };
+  }
+  return {
+    ...base,
+    ready: true,
+    status: { text: "Ready", tone: "matched" },
+    description: "Signed in on this computer with Google. No API key needed. Works from text only, and drafting counts toward your account’s Gemini limits.",
+  };
+}
+
 export function localOption(ollama: LocalEnginesStatus["ollama"], chosenModel: string): EngineOption {
   const base = { value: "local" as const, label: "A model on this computer" };
   if (!ollama.running) {
@@ -149,7 +175,7 @@ export function autoOption(options: readonly EngineOption[]): EngineOption {
     label: "Automatic",
     ready: !!first,
     status: first ? { text: `Picks: ${first.label.replace(/^(Your|A) /, "").replace(/^\w/, (c) => c.toUpperCase())}`, tone: "matched" } : { text: "Nothing ready yet", tone: "attention" },
-    description: "Uses the first one that is ready: an API key, then your Claude plan, then your ChatGPT plan, then a model on this computer.",
+    description: "Uses the first one that is ready: your Claude plan, then your ChatGPT plan, then your Google account, then an API key, then a model on this computer.",
   };
 }
 
@@ -158,9 +184,11 @@ export function engineOptions(local: LocalEnginesStatus, input: { apiKey: string
   const api = apiOption(!!input.apiKey.trim(), input.serverKey);
   const plan = planOption(local.claudePlan);
   const gpt = chatgptOption(local.chatgptPlan, input.gptModel ?? "");
+  const gemini = geminiOption(local.geminiPlan);
   const onDevice = localOption(local.ollama, input.localModel);
-  // "Automatic" tries them in the server's order; the plans are shown first, the local model last.
-  return [autoOption([api, plan, gpt, onDevice]), plan, gpt, api, onDevice];
+  // Shown in the order "Automatic" tries them, which is the server's order.
+  const inOrder = [plan, gpt, gemini, api, onDevice];
+  return [autoOption(inOrder), ...inOrder];
 }
 
 /** Entries for the ChatGPT model select. "auto" stands for Codex's own default. */

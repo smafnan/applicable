@@ -90,6 +90,7 @@ export function aiStatusFrom(input: AiStatusInput): AiStatus {
   const localReady = !!local?.ollama.running && (named ? local.ollama.models.some((m) => m.name === named) : local.ollama.models.length > 0);
   const gpt = input.gptModel?.trim();
   const gptReady = !!local?.chatgptPlan.signedIn && (!gpt || local.chatgptPlan.models.some((m) => m.id === gpt));
+  const geminiReady = !!local?.geminiPlan?.signedIn;
   const engine: AiEngine | null =
     choice === "api"
       ? hasKey ? "api" : null
@@ -97,9 +98,12 @@ export function aiStatusFrom(input: AiStatusInput): AiStatus {
         ? planReady ? "claude-plan" : null
         : choice === "chatgpt-plan"
           ? gptReady ? "chatgpt-plan" : null
-          : choice === "local"
-            ? localReady ? "local" : null
-            : hasKey ? "api" : planReady ? "claude-plan" : gptReady ? "chatgpt-plan" : localReady ? "local" : null;
+          : choice === "gemini-plan"
+            ? geminiReady ? "gemini-plan" : null
+            : choice === "local"
+              ? localReady ? "local" : null
+              : // Automatic, in the server's order: the plans, the Google account, a key, then a local model.
+                planReady ? "claude-plan" : gptReady ? "chatgpt-plan" : geminiReady ? "gemini-plan" : hasKey ? "api" : localReady ? "local" : null;
   const needsAccessCode = server.accessCodeRequired && !accessCode.trim();
   const needsKey = engine === null && (choice === "api" || !local);
   const needsEngine = engine === null && !needsKey;

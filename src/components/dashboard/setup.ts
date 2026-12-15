@@ -13,7 +13,7 @@ export function connectStep(ai: Pick<AiStatus, "ready" | "needsKey" | "needsAcce
   if (ai.needsEngine && !ai.needsAccessCode) {
     return {
       done: false,
-      text: "Choose how Applicable reads postings and drafts for you: your Claude or ChatGPT plan, a model on this computer, or an API key.",
+      text: "Choose how Applicable reads postings and drafts for you: your Claude or ChatGPT plan, your Google account, an API key, or a model on this computer.",
       cta: "Choose an engine",
     };
   }
@@ -23,6 +23,9 @@ export function connectStep(ai: Pick<AiStatus, "ready" | "needsKey" | "needsAcce
   }
   if (ai.engine === "chatgpt-plan" && !ai.needsAccessCode) {
     return { done: true, text: "Connected through your ChatGPT plan on this computer. No API key needed.", cta: null };
+  }
+  if (ai.engine === "gemini-plan" && !ai.needsAccessCode) {
+    return { done: true, text: "Connected through your Google account (Gemini) on this computer. No API key needed.", cta: null };
   }
   if (ai.engine === "local" && !ai.needsAccessCode) {
     return { done: true, text: "Drafting with a model on this computer. Nothing leaves it, and no account is needed.", cta: null };
@@ -41,7 +44,7 @@ export function connectStep(ai: Pick<AiStatus, "ready" | "needsKey" | "needsAcce
     const text =
       ai.keySource === "user"
         ? "Your API key is saved, but this app is also protected by an access code. Enter the code you were given in Settings."
-        : ai.engine === "claude-plan" || ai.engine === "chatgpt-plan" || ai.engine === "local" || ai.needsEngine
+        : ai.engine === "claude-plan" || ai.engine === "chatgpt-plan" || ai.engine === "gemini-plan" || ai.engine === "local" || ai.needsEngine
           ? "This app is protected by an access code. Enter the code you were given in Settings."
           : "This app has its own Claude key, protected by an access code. Enter the code you were given in Settings.";
     return { done: false, text, cta: "Enter access code" };
