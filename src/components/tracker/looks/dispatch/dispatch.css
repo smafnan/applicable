@@ -1,0 +1,298 @@
+/*
+ * Dispatch. Conveyor black, hi-vis orange, label white. Type is Arimo and
+ * IBM Plex Mono, the faces a real shipping label is set in; both were already
+ * in the project for the CV designs.
+ */
+html:has(.tk[data-look="dispatch"]) {
+  background: #0e0e0c;
+  color-scheme: dark;
+  scrollbar-color: #ff5b00 #0e0e0c;
+}
+
+.tk[data-look="dispatch"] {
+  /* Everything below the belt is printed on label stock: black on off-white. */
+  --tk-scheme: light;
+  --tk-bg: #0e0e0c;
+  --tk-surface: #fafaf5;
+  --tk-surface-2: #efeee4;
+  --tk-field: #ffffff;
+  --tk-ink: #0e0e0c;
+  --tk-ink-soft: #2b2b27;
+  --tk-ink-dim: #5c5b53;
+  --tk-line: #cfcdc0;
+  --tk-line-strong: #0e0e0c;
+  --tk-accent: #ff5b00;
+  --tk-accent-ink: #0e0e0c;
+  --tk-focus: #ff1f3d;
+  --tk-danger: #c4122b;
+  --tk-danger-ink: #ffffff;
+  --tk-overlay: rgb(14 14 12 / 0.74);
+
+  /* Data colours, checked for colour-blind separation on label stock. */
+  --tk-sent: #e85500;
+  --tk-reply: #1e6fd9;
+  --tk-funnel: #e85500;
+  --tk-s-draft: #8b8a80;
+  --tk-s-ready: #5c5b53;
+  --tk-s-applied: #e85500;
+  --tk-s-screening: #1e6fd9;
+  --tk-s-interview: #b8389c;
+  --tk-s-offer: #0b8a5c;
+  --tk-s-accepted: #086b47;
+  --tk-s-rejected: #c4122b;
+  --tk-s-withdrawn: #8b8a80;
+  --tk-s-quiet: #5c5b53;
+
+  --tk-font: "Arimo", Arial, Helvetica, sans-serif;
+  --tk-font-display: "Arimo", Arial, Helvetica, sans-serif;
+  --tk-font-data: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --tk-display-weight: 700;
+  --tk-radius: 0px;
+  --tk-radius-lg: 0px;
+  --tk-mark-radius: 0px;
+  --tk-shadow: 6px 6px 0 #0e0e0c, 0 18px 40px -18px rgb(0 0 0 / 0.7);
+  --dsp-orange: #ff5b00;
+  --dsp-red: #ff1f3d;
+  --dsp-stock: #fafaf5;
+}
+
+/* On the belt and in the bar above it, the ink is the label's white. */
+.tk[data-look="dispatch"] .tk-nav,
+.tk[data-look="dispatch"] .dsp-readout,
+.tk[data-look="dispatch"] .tk-skeleton {
+  --tk-ink: #fafaf5;
+  --tk-ink-soft: #e4e2d6;
+  --tk-ink-dim: #b9b7ab;
+  --tk-line: #33322d;
+  --tk-line-strong: #77766c;
+  color: #fafaf5;
+}
+.tk[data-look="dispatch"] .tk-brand {
+  padding: 0.25rem 0.625rem;
+  background: var(--dsp-orange);
+  color: #0e0e0c;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+}
+.tk[data-look="dispatch"] .tk-nav-links a { text-transform: uppercase; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; }
+.tk[data-look="dispatch"] .tk-button { font-weight: 700; text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.04em; border-width: 2px; }
+.tk[data-look="dispatch"] .tk-button:hover { background: var(--tk-ink); color: var(--tk-bg); }
+.tk[data-look="dispatch"] .tk-panel .tk-button:hover { color: var(--tk-surface); }
+.tk[data-look="dispatch"] .tk-button-primary:hover { background: var(--tk-accent); color: var(--tk-accent-ink); filter: none; box-shadow: 4px 4px 0 var(--tk-ink); translate: -2px -2px; }
+.tk[data-look="dispatch"] .tk-looks { border: 2px solid #0e0e0c; }
+
+/* ---------------- the first screen ---------------- */
+
+.dsp-first { display: grid; grid-template-rows: auto auto 1fr auto; }
+.dsp-manifest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 2.25rem;
+  padding: 0.875rem var(--tk-gutter);
+  overflow: hidden;
+  background: var(--dsp-orange);
+  color: #0e0e0c;
+  font-size: clamp(1.125rem, 0.4rem + 1.67vw, 2rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+}
+.dsp-manifest span { display: inline-block; white-space: nowrap; }
+.dsp-manifest b { font-variant-numeric: tabular-nums; }
+
+.dsp-window {
+  position: relative;
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+  padding: 2.5rem 0;
+  /* The belt's rollers. */
+  background: repeating-linear-gradient(90deg, #191917 0 3.25rem, #0e0e0c 3.25rem 3.5rem);
+  scrollbar-width: none;
+}
+.dsp-belt {
+  display: flex;
+  align-items: center;
+  gap: 2.25rem;
+  width: max-content;
+  padding: 0 var(--tk-gutter);
+}
+/* While the belt runs, the last label must be able to reach the beam. */
+.dsp-stage[data-run] .dsp-belt { padding-right: calc(100vw - var(--tk-gutter) - 19rem); }
+.dsp-label {
+  display: grid;
+  flex: none;
+  gap: 0.75rem;
+  width: 19rem;
+  padding: 0.875rem 1rem 1rem;
+  border-radius: 2px;
+  background: var(--dsp-stock);
+  box-shadow: 0 1px 0 #cfcdc0, 0 22px 30px -16px rgb(0 0 0 / 0.9);
+  color: #0e0e0c;
+  font-family: "Arimo", Arial, Helvetica, sans-serif;
+  text-align: left;
+  rotate: var(--tilt, 0deg);
+  transition: rotate 520ms var(--tk-ease), translate 520ms var(--tk-ease), scale 520ms var(--tk-ease), box-shadow 240ms;
+}
+.dsp-label:hover,
+.dsp-label:focus-visible { rotate: 0deg; translate: 0 -0.75rem; }
+.dsp-label[data-scanned] {
+  rotate: 0deg;
+  scale: 1.06;
+  box-shadow: 0 0 0 3px var(--dsp-red), 0 30px 44px -18px rgb(255 31 61 / 0.55);
+}
+.dsp-label[data-unsent] { background: #e6e4d8; }
+.dsp-label-top,
+.dsp-label-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  text-transform: uppercase;
+}
+.dsp-label-top { padding-bottom: 0.625rem; border-bottom: 3px solid #0e0e0c; }
+.dsp-label-foot [data-quiet] { color: #c4122b; font-weight: 700; }
+.dsp-label-to { display: grid; gap: 0.125rem; min-height: 7.75rem; align-content: start; }
+.dsp-small { font-size: 0.625rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.dsp-company {
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.dsp-role { margin-top: 0.375rem; font-size: 0.9375rem; font-weight: 700; line-height: 1.2; }
+.dsp-place { color: #5c5b53; font-size: 0.8125rem; }
+.dsp-label-stage {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0;
+  border-block: 1px solid #0e0e0c;
+}
+.dsp-code {
+  display: grid;
+  min-width: 3.5rem;
+  height: 3.5rem;
+  padding: 0 0.375rem;
+  place-items: center;
+  background: #0e0e0c;
+  color: var(--dsp-stock);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.dsp-label[data-status="offer"] .dsp-code,
+.dsp-label[data-status="accepted"] .dsp-code { background: #0b8a5c; }
+.dsp-label[data-status="interview"] .dsp-code { background: var(--dsp-orange); color: #0e0e0c; }
+.dsp-label[data-status="rejected"] .dsp-code,
+.dsp-label[data-status="withdrawn"] .dsp-code { background: transparent; box-shadow: inset 0 0 0 3px #0e0e0c; color: #0e0e0c; font-size: 1.125rem; }
+.dsp-stage-words { display: grid; gap: 0.25rem; }
+.dsp-stage-name { font-size: 1.0625rem; font-weight: 700; line-height: 1.05; letter-spacing: -0.01em; text-transform: uppercase; }
+.dsp-stage-plain { display: flex; align-items: center; gap: 0.375rem; font-size: 0.8125rem; }
+.dsp-barcode { width: 100%; height: 2.75rem; fill: #0e0e0c; }
+
+.dsp-beam {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--tk-gutter) + 9.5rem);
+  display: none;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--dsp-red);
+  box-shadow: 0 0 8px 1px rgb(255 31 61 / 0.8), 0 0 26px 2px rgb(255 31 61 / 0.3);
+  pointer-events: none;
+}
+.dsp-stage[data-run] .dsp-beam { display: block; animation: dsp-flicker 3.2s steps(1) infinite; }
+@keyframes dsp-flicker {
+  0%, 100% { opacity: 1; }
+  47% { opacity: 0.82; }
+  49% { opacity: 1; }
+  82% { opacity: 0.9; }
+}
+
+.dsp-readout {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  min-height: 4.75rem;
+  padding: 0.75rem var(--tk-gutter) 0.75rem;
+  border-top: 2px solid #33322d;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.8125rem;
+}
+.dsp-readout-scan { display: flex; align-items: center; gap: 1.25rem; }
+.dsp-readout-data { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.dsp-readout-count { color: var(--dsp-red); font-weight: 700; }
+.dsp-readout-main { display: grid; gap: 0.125rem; min-width: min(22rem, 50vw); }
+.dsp-readout-main strong { font-family: "Arimo", Arial, sans-serif; font-size: 1.125rem; font-weight: 700; text-transform: uppercase; letter-spacing: -0.01em; }
+.dsp-readout-main span { color: #b9b7ab; }
+.dsp-readout-hint { color: #b9b7ab; }
+.dsp-readout-run { display: none; }
+.dsp-stage[data-run] .dsp-readout-run { display: inline; }
+.dsp-stage[data-run] .dsp-readout-still { display: none; }
+
+@media (min-width: 64rem) {
+  .dsp-stage[data-run] { height: calc(100vh + var(--dsp-travel, 0px)); }
+  .dsp-stage[data-run] .dsp-first {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    min-height: 40rem;
+  }
+  .dsp-stage[data-run] .dsp-window { overflow: hidden; }
+  .dsp-readout { grid-template-columns: 1fr auto 1fr; padding-bottom: 1rem; }
+  .dsp-readout-scan { grid-column: 2; }
+  .dsp-readout-data { grid-column: 3; justify-self: end; }
+}
+
+/* ---------------- below the belt: sheets of label stock ---------------- */
+
+.tk[data-look="dispatch"] .tk-sections {
+  gap: 1.5rem;
+  padding-top: clamp(2rem, 5vw, 4rem);
+}
+.tk[data-look="dispatch"] .tk-section {
+  padding: clamp(1.25rem, 3vw, 2.5rem);
+  border-top: 0.75rem solid var(--dsp-orange);
+  background: var(--dsp-stock);
+}
+.tk[data-look="dispatch"] .tk-section-head {
+  max-width: none;
+  padding-bottom: 1rem;
+  border-bottom: 3px solid #0e0e0c;
+}
+.tk[data-look="dispatch"] .tk-section-head h2 {
+  font-size: clamp(1.5rem, 1rem + 1.8vw, 2.5rem);
+  line-height: 1;
+  letter-spacing: -0.035em;
+  text-transform: uppercase;
+}
+.tk[data-look="dispatch"] .tk-section-head p { max-width: 60ch; }
+.tk[data-look="dispatch"] .tk-readings li { font-size: 1.0625rem; font-weight: 700; border-top-color: #0e0e0c; }
+.tk[data-look="dispatch"] .tk-readings li:first-child { border-top: 0; padding-top: 0; }
+.tk[data-look="dispatch"] .tk-funnel-track { border-left-width: 3px; }
+.tk[data-look="dispatch"] .tk-row-company { text-transform: uppercase; letter-spacing: -0.01em; }
+.tk[data-look="dispatch"] .tk-panel-title { text-transform: uppercase; letter-spacing: -0.03em; line-height: 1; }
+.tk[data-look="dispatch"] .tk-panel { border-left: 0.75rem solid var(--dsp-orange); }
+.tk[data-look="dispatch"] .tk-panel-form { border: 2px solid #0e0e0c; border-top: 0.75rem solid var(--dsp-orange); }
+.tk[data-look="dispatch"] .tk-panel-head { border-bottom: 3px solid #0e0e0c; }
+.tk[data-look="dispatch"] .tk-filter,
+.tk[data-look="dispatch"] .tk-step { border-width: 2px; font-weight: 700; }
+.tk[data-look="dispatch"] .tk-step { border-color: #cfcdc0; }
+.tk[data-look="dispatch"] .tk-table thead th { border-bottom-width: 3px; text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.6875rem; }
+.tk[data-look="dispatch"] .tk-due li:first-child .tk-due-item { border-top: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dsp-stage[data-run] .dsp-beam { animation: none; }
+}
