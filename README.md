@@ -34,9 +34,25 @@ and export.
   chart, how far applications got, which sources get answers, what needs you this week,
   and a full list you can filter, sort and edit. Applications sent outside the app can be
   logged by hand. With no applications yet it shows invented sample data, clearly marked.
-  The screen currently comes in five looks (Orbit, Dispatch, Night Line, Readout and
-  Plain), chosen at the bottom left or with `#orbit`, `#dispatch`, `#nightline`,
-  `#readout` or `#plain` in the address.
+- **Looks** — the whole app comes in five looks, switched at any time:
+  - **Orbit** (the default): night sky, a cobalt sidebar, gold accents, a slowly turning
+    ring of ticks; Onest and Anybody.
+  - **Dispatch**: shipping labels on a black belt, orange tags, hazard tape, hard edges;
+    Archivo, Big Shoulders Display and Martian Mono.
+  - **Night Line**: a night-service transit map; the menu is a line with a station per
+    page and a rail that fills as you scroll; Overpass.
+  - **Readout**: one white ink on black, a blinking cursor, a scroll progress line;
+    Martian Mono.
+  - **Plain**: the light, quiet original.
+
+  The switch is at the bottom of the sidebar (the "Look" menu at the top on a phone, the
+  bar at the bottom of the tracker), or add `#orbit`, `#dispatch`, `#nightline`,
+  `#readout` or `#plain` to the address. The choice is remembered in this browser and
+  applied before the page paints. Each look also draws the tracker its own way and has
+  its own page-entry motion (GSAP), which is skipped when the system asks for reduced
+  motion. CV and cover-letter previews and exports are never affected by the look.
+  The fonts are bundled from npm (`@fontsource-variable`, all under the SIL Open Font
+  License), so nothing is fetched from a font service.
 
 Your profile and applications are stored in your browser (IndexedDB). Nothing is kept
 on the server. Email addresses and phone numbers are removed in code before any text
@@ -134,6 +150,9 @@ src/components/document/    CV + cover-letter renderer, pagination, print-to-PDF
 src/components/workspace/   editor, live preview, score panel
 src/components/wizard/      new-application flow
 src/components/ui/          design-system primitives
+src/lib/look.ts             the five looks, the saved choice and the script that applies it before paint
+src/app/looks/              one stylesheet per look (colours, fonts, shapes, decoration) plus the switch
+src/components/shell/       app shell, the look switch and per-look page motion
 src/components/tracker/     the tracker: its data model, shared charts and panels, and one folder per look
 src/lib/tracker.ts          tracker figures, history and analysis sentences (pure functions)
 ```
