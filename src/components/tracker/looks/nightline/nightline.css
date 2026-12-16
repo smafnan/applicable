@@ -42,9 +42,9 @@ html:has(.tk[data-look="nightline"]) {
   --tk-s-withdrawn: #7c86ad;
   --tk-s-quiet: #a6adcd;
 
-  --tk-font: "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
-  --tk-font-display: "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
-  --tk-font-data: "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
+  --tk-font: "Night Line Dot", "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
+  --tk-font-display: "Night Line Dot", "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
+  --tk-font-data: "Night Line Dot", "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
   --tk-display-weight: 800;
   --tk-radius: 10px;
   --tk-radius-lg: 20px;

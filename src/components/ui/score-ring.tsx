@@ -77,7 +77,8 @@ export function ScoreRing({ value, size = 64, label = "Match score", caption, an
     <div
       role="img"
       aria-label={accessibleLabel}
-      className={cn("relative isolate inline-flex shrink-0 items-center justify-center", className)}
+      data-scored={target === null ? undefined : ""}
+      className={cn("score-mark relative isolate inline-flex shrink-0 items-center justify-center", className)}
       style={{ width: side, height: side }}
     >
       {target === null ? (

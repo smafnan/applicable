@@ -30,7 +30,7 @@ export function DialogContent({ size = "md", hideClose = false, className, child
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay
         className={cn(
-          "fixed inset-0 z-50 grid place-items-end overflow-y-auto bg-ink/45 p-3 backdrop-blur-[2px] sm:place-items-center sm:p-6",
+          "fixed inset-0 z-50 grid place-items-end overflow-y-auto bg-scrim/45 p-3 backdrop-blur-[2px] sm:place-items-center sm:p-6",
           "data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out",
         )}
       >

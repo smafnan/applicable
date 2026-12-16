@@ -49,6 +49,7 @@ html[data-look="orbit"] {
 
   --color-on-accent: #070b18;
   --color-on-tone: #070b18;
+  --color-scrim: #000208;
 
   --color-matched: #1fbf86;
   --color-matched-soft: #0c2a26;
@@ -265,6 +266,16 @@ html[data-look="orbit"] .mix-blend-multiply {
 }
 html[data-look="orbit"] .marked-you {
   color: #070b18;
+}
+/* The score mark keeps its printed colours (it is its own isolated sheet), with night ink on them. */
+html[data-look="orbit"] .score-mark .mix-blend-multiply {
+  mix-blend-mode: multiply;
+}
+html[data-look="orbit"] .score-mark[data-scored] {
+  --color-ink: #070b18;
+}
+html[data-look="orbit"] .score-mark .text-numeral {
+  font-stretch: 105%;
 }
 
 /* ---------------- the home page's press: the job on cobalt, you on the night ---------------- */

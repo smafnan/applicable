@@ -225,7 +225,7 @@ function ApplicationRow({ app, onDelete }: { app: Application; onDelete: (app: A
             <MoreHorizontal aria-hidden="true" />
           </IconButton>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuContent align="end" className="min-w-52">
           {APPLICATION_STATUSES.filter((s) => s !== app.status).map((s) => (
             <DropdownMenuItem key={s} onSelect={() => useAppStore.getState().updateApplication(app.id, (a) => ({ ...a, status: s }))}>
               Mark as {STATUS_LABEL[s].toLowerCase()}

@@ -50,6 +50,7 @@ html[data-look="readout"] {
 
   --color-on-accent: #000000;
   --color-on-tone: #000000;
+  --color-scrim: #000000;
 
   --color-matched: #4ade80;
   --color-matched-soft: #0c1f14;
@@ -263,6 +264,13 @@ html[data-look="readout"] .mix-blend-multiply {
 }
 html[data-look="readout"] .marked-you {
   color: #000000;
+}
+/* The score mark keeps its printed colours (it is its own isolated sheet), with black ink on them. */
+html[data-look="readout"] .score-mark .mix-blend-multiply {
+  mix-blend-mode: multiply;
+}
+html[data-look="readout"] .score-mark[data-scored] {
+  --color-ink: #000000;
 }
 
 /* ---------------- the home page's press: the job printed in reverse ---------------- */

@@ -29,7 +29,7 @@ export interface SheetContentProps extends Omit<ComponentProps<typeof DialogPrim
 export function SheetContent({ size = "md", hideClose = false, className, children, ...props }: SheetContentProps) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-ink/45 backdrop-blur-[2px] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim/45 backdrop-blur-[2px] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
       <DialogPrimitive.Content
         className={cn(
           "fixed z-50 flex flex-col overflow-hidden border-line bg-surface shadow-overlay outline-none",

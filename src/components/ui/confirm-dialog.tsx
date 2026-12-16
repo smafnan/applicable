@@ -75,7 +75,7 @@ export function ConfirmDialog({
       <AlertDialog.Portal>
         <AlertDialog.Overlay
           className={cn(
-            "fixed inset-0 z-50 grid place-items-end overflow-y-auto bg-ink/45 p-3 backdrop-blur-[2px] sm:place-items-center sm:p-6",
+            "fixed inset-0 z-50 grid place-items-end overflow-y-auto bg-scrim/45 p-3 backdrop-blur-[2px] sm:place-items-center sm:p-6",
             "data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out",
           )}
         >

@@ -97,6 +97,8 @@
   /* ---------- text on a fill: white here, dark wherever a look's fills are light ---------- */
   --color-on-accent: #ffffff;
   --color-on-tone: #ffffff;
+  /* The dim laid over the page behind a dialog. Its own token: dark looks have light ink. */
+  --color-scrim: #0d1114;
 
   /* ---------- semantic palette: the overprints ---------- */
   --color-matched: #0a8717;

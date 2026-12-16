@@ -395,7 +395,7 @@ function WorkspaceInner({ app }: { app: Application }) {
                   Export
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuContent align="end" className="min-w-64">
                 <DropdownMenuLabel>{doc === "cv" ? "CV" : "Cover letter"}</DropdownMenuLabel>
                 <DropdownMenuItem icon={<Printer aria-hidden="true" />} onSelect={exportPdf} disabled={showLetterEmpty}>
                   PDF — keeps the design
@@ -425,7 +425,7 @@ function WorkspaceInner({ app }: { app: Application }) {
                   <MoreHorizontal aria-hidden="true" />
                 </IconButton>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuContent align="end" className="min-w-60">
                 <DropdownMenuItem icon={<RefreshCw aria-hidden="true" />} onSelect={() => setRegenOpen(true)}>
                   Regenerate…
                 </DropdownMenuItem>

@@ -37,6 +37,7 @@ html[data-look="dispatch"] {
 
   --color-on-accent: #fafaf5;
   --color-on-tone: #ffffff;
+  --color-scrim: #0e0e0c;
 
   /* "Check this" a shade deeper, so its marks hold 3:1 on label stock. */
   --color-attention: #d86506;

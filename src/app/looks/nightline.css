@@ -4,12 +4,24 @@
  * Overpass, the way a transit system signs everything. The sidebar is the
  * line itself, with a station for each page.
  */
+
+/*
+ * Overpass draws the middle dot (·) with no width, so "All · 8" reads "All ·8".
+ * This face lends that one character from a system font. The tracker's Night
+ * Line uses it too.
+ */
+@font-face {
+  font-family: "Night Line Dot";
+  src: local("Segoe UI"), local("Helvetica Neue"), local("Helvetica"), local("Arial"), local("Roboto"), local("DejaVu Sans");
+  unicode-range: U+00B7;
+}
+
 html[data-look="nightline"] {
   color-scheme: light;
 
-  --font-sans: "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Night Line Dot", "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Night Line Dot", "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Night Line Dot", "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
 
   --color-canvas: #ebe8de;
   --color-canvas-deep: #e0dccf;
@@ -52,6 +64,7 @@ html[data-look="nightline"] {
 
   --color-on-accent: #f7f5ee;
   --color-on-tone: #ffffff;
+  --color-scrim: #0b1437;
 
   --color-neutral-soft: #edeae0;
   --color-neutral-line: #d2cdbf;
@@ -212,10 +225,14 @@ html[data-look="nightline"] .shell-wordmark {
   letter-spacing: -0.025em;
 }
 
-/* The ride: a rail down the page's left edge that fills as you scroll, a train at its head. */
+/*
+ * The ride: a rail down the page's left edge that fills as you scroll, a train
+ * at its head. Only on pages that scroll as a whole: the application workspace
+ * scrolls in panes and runs edge to edge.
+ */
 @media (min-width: 64rem) {
-  html[data-look="nightline"] .shell-body::before,
-  html[data-look="nightline"] .shell-body::after {
+  html[data-look="nightline"] .shell-body:has([data-page])::before,
+  html[data-look="nightline"] .shell-body:has([data-page])::after {
     content: "";
     position: fixed;
     z-index: 20;
