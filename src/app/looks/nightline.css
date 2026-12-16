@@ -1,0 +1,307 @@
+/*
+ * Night Line. A night-service transit map: porcelain signs, midnight-enamel
+ * navy, amber for where you are, and the four line colours. One face,
+ * Overpass, the way a transit system signs everything. The sidebar is the
+ * line itself, with a station for each page.
+ */
+html[data-look="nightline"] {
+  color-scheme: light;
+
+  --font-sans: "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: #ebe8de;
+  --color-canvas-deep: #e0dccf;
+  --color-surface: #faf9f4;
+  --color-surface-soft: #f4f2ea;
+  --color-surface-sunken: #edeae0;
+  --color-line: #d9d5c8;
+  --color-line-strong: #a19c8a;
+  --color-ink: #0b1437;
+  --color-ink-soft: #1f2a52;
+  --color-ink-muted: #3e4870;
+  --color-ink-faint: #4f5980;
+  --color-ink-ghost: #8d94b0;
+
+  /* The line colours: blue for what the job asks, red for a gap. */
+  --color-ask: #2e6bff;
+  --color-ask-soft: #e3ebff;
+  --color-ask-line: #b3c8ff;
+  --color-ask-ink: #1b47c2;
+  --color-you: #ffb000;
+  --color-you-soft: #fff1cc;
+  --color-you-line: #f2cf73;
+  --color-you-ink: #6b4a00;
+  --color-mark: #e5262e;
+  --color-mark-soft: #fde7e7;
+  --color-mark-line: #f4b2b4;
+  --color-mark-ink: #a3121a;
+  --color-attention: #d86506;
+
+  --color-accent-50: #e5e7f1;
+  --color-accent-100: #d3d7e8;
+  --color-accent-200: #b1b8d4;
+  --color-accent-300: #8690b6;
+  --color-accent-400: #59648f;
+  --color-accent-500: #2e3a6b;
+  --color-accent-600: #0b1437;
+  --color-accent-700: #1a2a66;
+  --color-accent-800: #050b24;
+  --color-accent-900: #0b1437;
+
+  --color-on-accent: #f7f5ee;
+  --color-on-tone: #ffffff;
+
+  --color-neutral-soft: #edeae0;
+  --color-neutral-line: #d2cdbf;
+  --color-neutral-ink: #2e3a6b;
+
+  --radius-control: 0.625rem;
+  --radius-card: 1rem;
+  --radius-panel: 1.25rem;
+  --radius-button: 999px;
+
+  --shadow-hairline: 0 1px 0 rgb(11 20 55 / 0.05);
+  --shadow-card: 0 1px 0 rgb(11 20 55 / 0.06), 0 12px 26px -18px rgb(11 20 55 / 0.4);
+  --shadow-raised: 0 2px 0 rgb(11 20 55 / 0.05), 0 20px 44px -20px rgb(11 20 55 / 0.5);
+  --shadow-overlay: 0 0 0 1px rgb(11 20 55 / 0.12), 0 30px 64px -22px rgb(11 20 55 / 0.55);
+
+  scrollbar-color: #8d94b0 #ebe8de;
+}
+
+html[data-look="nightline"] body {
+  font-variant-numeric: tabular-nums;
+}
+html[data-look="nightline"] ::selection {
+  background-color: #ffb000;
+  color: #0b1437;
+}
+
+/* ---------------- type: station-sign heavy, regular to read ---------------- */
+
+html[data-look="nightline"] .text-display {
+  font-weight: 880;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
+}
+html[data-look="nightline"] .text-numeral {
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+html[data-look="nightline"] .text-eyebrow {
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+/* Under each page title, the four lines side by side. */
+html[data-look="nightline"] .ui-page-header > div:first-of-type {
+  padding-bottom: 1.125rem;
+  background: linear-gradient(90deg, #e5262e 0 25%, #2e6bff 25% 50%, #c98a00 50% 75%, #0fb58f 75%) 0 100% / min(100%, 22rem) 5px no-repeat;
+}
+
+/* ---------------- the shell: the line, a station per page ---------------- */
+
+html[data-look="nightline"] .shell-side,
+html[data-look="nightline"] .shell-top,
+html[data-look="nightline"] .shell-bottom {
+  --color-canvas: #0b1437;
+  --color-surface: #1a2550;
+  --color-line: rgb(255 255 255 / 0.14);
+  --color-line-strong: rgb(255 255 255 / 0.3);
+  --color-ink: #f7f5ee;
+  --color-ink-soft: #e4e2da;
+  --color-ink-muted: #c3c8dc;
+  --color-ink-faint: #c3c8dc;
+  --shadow-card: none;
+  border-color: rgb(255 255 255 / 0.14);
+}
+html[data-look="nightline"] .shell-side nav[aria-label="Main"] {
+  position: relative;
+}
+html[data-look="nightline"] .shell-side nav[aria-label="Main"]::before {
+  content: "";
+  position: absolute;
+  top: 1.25rem;
+  bottom: 1.25rem;
+  left: calc(0.75rem + 0.4375rem - 2px);
+  width: 4px;
+  border-radius: 2px;
+  background: #e5262e;
+}
+html[data-look="nightline"] .shell-side .shell-link {
+  border-radius: 999px;
+}
+html[data-look="nightline"] .shell-side .shell-link svg {
+  display: none;
+}
+html[data-look="nightline"] .shell-side .shell-link::before {
+  content: "";
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
+  background: #f7f5ee;
+  box-shadow: 0 0 0 3px #0b1437;
+  transition:
+    scale 260ms var(--ease-soft),
+    background-color 200ms;
+}
+html[data-look="nightline"] .shell-side .shell-link:hover::before {
+  scale: 1.25;
+}
+html[data-look="nightline"] .shell-side .shell-link[aria-current="page"]::before {
+  background: #ffb000;
+  box-shadow:
+    0 0 0 3px #0b1437,
+    0 0 0 6px rgb(255 176 0 / 0.45);
+  scale: 1.15;
+}
+html[data-look="nightline"] .shell-side .shell-link[aria-current="page"] {
+  background: #1a2550;
+}
+html[data-look="nightline"] .shell-tab[aria-current="page"] svg {
+  color: #ffb000;
+}
+html[data-look="nightline"] .shell-new,
+html[data-look="nightline"] .shell-new-fab {
+  background: #ffb000;
+  color: #0b1437;
+  box-shadow: none;
+  font-weight: 800;
+  transition:
+    box-shadow 200ms var(--ease-soft),
+    background-color 150ms;
+}
+html[data-look="nightline"] .shell-new:hover {
+  background: #ffc233;
+  box-shadow: 0 0 0 4px rgb(255 176 0 / 0.3);
+}
+html[data-look="nightline"] .shell-new-fab {
+  --tw-ring-color: #0b1437;
+}
+html[data-look="nightline"] .shell-side .look-switch-option[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px #ffb000;
+}
+
+/* The mark: an amber line bullet. */
+html[data-look="nightline"] .shell-plate-you {
+  display: none;
+}
+html[data-look="nightline"] .shell-plate-ask {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: #ffb000;
+}
+html[data-look="nightline"] .shell-logo-mark::after {
+  content: "A";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding-top: 0.125rem;
+  color: #0b1437;
+  font-size: 1rem;
+  font-weight: 900;
+}
+html[data-look="nightline"] .shell-wordmark {
+  font-weight: 850;
+  letter-spacing: -0.025em;
+}
+
+/* The ride: a rail down the page's left edge that fills as you scroll, a train at its head. */
+@media (min-width: 64rem) {
+  html[data-look="nightline"] .shell-body::before,
+  html[data-look="nightline"] .shell-body::after {
+    content: "";
+    position: fixed;
+    z-index: 20;
+    left: calc(15rem + 1rem);
+    pointer-events: none;
+  }
+  html[data-look="nightline"] .shell-body::before {
+    top: 1.5rem;
+    bottom: 1.5rem;
+    width: 4px;
+    border-radius: 2px;
+    background:
+      linear-gradient(#ffb000, #ffb000) 0 0 / 100% calc(var(--scroll, 0) * 100%) no-repeat,
+      rgb(11 20 55 / 0.12);
+  }
+  html[data-look="nightline"] .shell-body::after {
+    top: calc(1.5rem + var(--scroll, 0) * (100dvh - 3rem) - 0.5rem);
+    margin-left: -6px;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    background: #ffb000;
+    box-shadow: 0 0 0 3px #0b1437;
+  }
+}
+@media print {
+  html[data-look="nightline"] .shell-body::before,
+  html[data-look="nightline"] .shell-body::after {
+    display: none;
+  }
+}
+
+/* ---------------- primitives ---------------- */
+
+html[data-look="nightline"] .ui-button-primary:not(:disabled):hover {
+  box-shadow: 0 0 0 3px #ffb000;
+}
+html[data-look="nightline"] .ui-button-secondary:not(:disabled):hover {
+  border-color: #0b1437;
+}
+html[data-look="nightline"] .ui-card.hover\:shadow-raised:hover {
+  border-color: #0b1437;
+}
+html[data-look="nightline"] .ui-choice {
+  border-radius: 999px;
+}
+html[data-look="nightline"] .ui-choice[data-state="checked"],
+html[data-look="nightline"] [data-variant="pill"] > .ui-tab[data-state="active"] {
+  background: #0b1437;
+  color: #f7f5ee;
+  box-shadow: none;
+}
+html[data-look="nightline"] [data-variant="pill"] > .ui-tab {
+  border-radius: 999px;
+}
+
+/* ---------------- the home page's press: the job on enamel, you on amber ---------------- */
+
+html[data-look="nightline"] .press-plate-ask {
+  background: #0b1437;
+  border-radius: var(--radius-panel);
+}
+html[data-look="nightline"] .press-plate-you {
+  background: #ffb000;
+  border-radius: var(--radius-panel);
+  mix-blend-mode: normal;
+  box-shadow: 0 24px 50px -26px rgb(11 20 55 / 0.6);
+}
+html[data-look="nightline"] .press-job {
+  --color-ink: #f7f5ee;
+  --color-ink-soft: #e4e2da;
+  --color-ink-muted: #c3c8dc;
+  --color-surface: #1a2550;
+}
+html[data-look="nightline"] .press-input {
+  --color-ink: #0b1437;
+  --color-ink-soft: #1f2a52;
+  --color-ink-muted: #3e4870;
+  --color-surface: #faf9f4;
+  border-radius: var(--radius-card);
+}
+
+html[data-look="nightline"] .fits-ask {
+  color: #0b1437;
+  background: linear-gradient(#ffb000, #ffb000) 0 92% / 100% 0.2em no-repeat;
+}
+html[data-look="nightline"] .fits-you {
+  display: none;
+}
