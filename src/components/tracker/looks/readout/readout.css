@@ -1,8 +1,8 @@
 /*
- * Readout. One ink on black, one family of type: JetBrains Mono for figures
- * and headings, IBM Plex Mono for reading. Nothing is said by colour here, so
- * everything a colour would say is said by thickness, dashes and filled or
- * hollow shapes. Both faces were already in the project.
+ * Readout. One ink on black, one face of type: Martian Mono, set narrow
+ * (87.5% width) for reading and full width for the big figures. Nothing is
+ * said by colour here, so everything a colour would say is said by thickness,
+ * dashes and filled or hollow shapes.
  */
 html:has(.tk[data-look="readout"]) {
   background: #000;
@@ -43,9 +43,10 @@ html:has(.tk[data-look="readout"]) {
   --tk-s-withdrawn: #fff;
   --tk-s-quiet: #fff;
 
-  --tk-font: "IBM Plex Mono", ui-monospace, Consolas, monospace;
-  --tk-font-display: "JetBrains Mono Variable", ui-monospace, Consolas, monospace;
-  --tk-font-data: "JetBrains Mono Variable", ui-monospace, Consolas, monospace;
+  --tk-font: "Martian Mono Variable", ui-monospace, Consolas, monospace;
+  --tk-font-display: "Martian Mono Variable", ui-monospace, Consolas, monospace;
+  --tk-font-data: "Martian Mono Variable", ui-monospace, Consolas, monospace;
+  font-stretch: 87.5%;
   --tk-display-weight: 800;
   --tk-radius: 0px;
   --tk-radius-lg: 0px;

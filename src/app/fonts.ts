@@ -2,6 +2,17 @@
  * Self-hosted fonts: the app UI faces and every CV design face.
  * Browsers download only the files a page actually uses.
  */
+// The app's looks: Orbit (Anybody on its width axis, Onest), Dispatch (Big
+// Shoulders Display, Archivo, Martian Mono), Night Line (Overpass) and
+// Readout (Martian Mono). The width files carry the weight axis too.
+import "@fontsource-variable/anybody/wdth.css";
+import "@fontsource-variable/anybody/wdth-italic.css";
+import "@fontsource-variable/onest/index.css";
+import "@fontsource-variable/big-shoulders-display";
+import "@fontsource-variable/archivo/wdth.css";
+import "@fontsource-variable/martian-mono/wdth.css";
+import "@fontsource-variable/overpass/index.css";
+import "@fontsource-variable/overpass/wght-italic.css";
 import "@fontsource-variable/eb-garamond/index.css";
 import "@fontsource-variable/eb-garamond/wght-italic.css";
 import "@fontsource-variable/fraunces/index.css";

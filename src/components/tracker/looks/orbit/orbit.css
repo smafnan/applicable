@@ -1,32 +1,8 @@
 /*
  * Orbit. A night plate, one slab of cobalt, and gold for the goal at the centre.
- * Fraunces (already in the project for the CV designs) is loaded here under its
- * own name with all its axes, so the CV templates' "Fraunces Variable" is not touched.
+ * Anybody (display) runs on its width axis: words at a normal width, the
+ * numbers and headings stretched to 150%. Onest sets everything else.
  */
-@font-face {
-  font-family: "Fraunces Orbit";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 900;
-  src: url("../../../../../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-ext-full-normal.woff2") format("woff2-variations");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Fraunces Orbit";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 900;
-  src: url("../../../../../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-full-normal.woff2") format("woff2-variations");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Fraunces Orbit";
-  font-style: italic;
-  font-display: swap;
-  font-weight: 100 900;
-  src: url("../../../../../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-full-italic.woff2") format("woff2-variations");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
 
 html:has(.tk[data-look="orbit"]) {
   background: #070b18;
@@ -67,8 +43,9 @@ html:has(.tk[data-look="orbit"]) {
   --tk-s-withdrawn: #7c8ab0;
   --tk-s-quiet: #8e9bc2;
 
-  --tk-font-display: "Fraunces Orbit", "Fraunces Variable", Georgia, serif;
-  --tk-display-weight: 400;
+  --tk-font: "Onest Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tk-font-display: "Anybody Variable", "Onest Variable", ui-sans-serif, system-ui, sans-serif;
+  --tk-display-weight: 860;
   --tk-radius: 3px;
   --tk-radius-lg: 6px;
   --tk-mark-radius: 50%;
@@ -108,17 +85,19 @@ html:has(.tk[data-look="orbit"]) {
 }
 .orbit-log {
   font-family: var(--tk-font-display);
-  font-size: clamp(1.875rem, 0.85rem + 2.15vw, 3.25rem);
-  font-weight: 330;
-  font-variation-settings: "SOFT" 100, "WONK" 1;
-  line-height: 1.08;
+  font-size: clamp(1.625rem, 0.8rem + 1.8vw, 2.75rem);
+  font-weight: 480;
+  font-stretch: 100%;
+  line-height: 1.1;
   letter-spacing: -0.025em;
 }
 .orbit-log span { display: block; }
 .orbit-log b {
   color: #ffd45c;
   font-style: italic;
-  font-weight: 560;
+  font-weight: 900;
+  font-stretch: 150%;
+  letter-spacing: -0.01em;
   font-variant-numeric: lining-nums;
 }
 .orbit-panel-foot { display: grid; gap: 1.5rem; }
@@ -297,9 +276,9 @@ html:has(.tk[data-look="orbit"]) {
 }
 .orbit-card strong {
   font-family: var(--tk-font-display);
-  font-size: 1.25rem;
-  font-weight: 440;
-  font-variation-settings: "SOFT" 100;
+  font-size: 1.125rem;
+  font-weight: 800;
+  font-stretch: 125%;
   line-height: 1.15;
 }
 .orbit-card > span { color: var(--tk-ink-soft); }
@@ -383,23 +362,22 @@ html:has(.tk[data-look="orbit"]) {
 
 /* ---------------- below the first screen ---------------- */
 
-.tk[data-look="orbit"] .tk-brand { font-weight: 500; font-variation-settings: "SOFT" 100, "WONK" 1; font-size: 1.375rem; letter-spacing: -0.02em; }
+.tk[data-look="orbit"] .tk-brand { font-weight: 880; font-stretch: 150%; font-size: 1.1875rem; letter-spacing: -0.01em; }
 .tk[data-look="orbit"] .tk-sections { max-width: 100rem; margin: 0 auto; }
 .tk[data-look="orbit"] .tk-section-head h2 {
-  font-size: clamp(1.75rem, 1.2rem + 1.9vw, 2.875rem);
-  font-variation-settings: "SOFT" 100, "WONK" 1;
-  line-height: 1.05;
-  letter-spacing: -0.025em;
+  font-size: clamp(1.5rem, 1rem + 1.6vw, 2.375rem);
+  font-stretch: 150%;
+  line-height: 1.04;
+  letter-spacing: -0.015em;
 }
 .tk[data-look="orbit"] .tk-readings { gap: 0; }
 .tk[data-look="orbit"] .tk-readings li {
   grid-template-columns: 3.5rem 1fr;
   padding: 1.125rem 0;
-  font-family: var(--tk-font-display);
-  font-size: clamp(1.125rem, 0.95rem + 0.8vw, 1.625rem);
-  font-weight: 340;
-  font-variation-settings: "SOFT" 100;
-  line-height: 1.25;
+  font-family: var(--tk-font);
+  font-size: clamp(1.0625rem, 0.92rem + 0.7vw, 1.5rem);
+  font-weight: 430;
+  line-height: 1.3;
   transition: padding-left 420ms var(--tk-ease), color 200ms;
 }
 .tk[data-look="orbit"] .tk-readings li:hover { padding-left: 0.75rem; color: #ffd45c; }
@@ -414,9 +392,9 @@ html:has(.tk[data-look="orbit"]) {
 }
 .tk[data-look="orbit"] .tk-area-due .tk-due-item:hover { background: rgb(255 255 255 / 0.1); }
 .tk[data-look="orbit"] .tk-row-company,
-.tk[data-look="orbit"] .tk-panel-title { font-family: var(--tk-font-display); font-variation-settings: "SOFT" 100; }
-.tk[data-look="orbit"] .tk-row-company { font-size: 1.125rem; font-weight: 440; }
-.tk[data-look="orbit"] .tk-panel-title { font-size: 1.875rem; }
+.tk[data-look="orbit"] .tk-panel-title { font-family: var(--tk-font-display); }
+.tk[data-look="orbit"] .tk-row-company { font-size: 1.0625rem; font-weight: 760; font-stretch: 115%; }
+.tk[data-look="orbit"] .tk-panel-title { font-size: 1.625rem; font-weight: 880; font-stretch: 140%; }
 .tk[data-look="orbit"] .tk-list tbody tr:hover .tk-row-company { color: #ffd45c; }
 
 @media (prefers-reduced-motion: reduce) {

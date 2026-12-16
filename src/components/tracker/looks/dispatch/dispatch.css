@@ -1,7 +1,7 @@
 /*
- * Dispatch. Conveyor black, hi-vis orange, label white. Type is Arimo and
- * IBM Plex Mono, the faces a real shipping label is set in; both were already
- * in the project for the CV designs.
+ * Dispatch. Conveyor black, hi-vis orange, label white. Big Shoulders Display
+ * for routing codes and headline counts, Martian Mono for tracking numbers and
+ * scan times, Archivo for everything you read.
  */
 html:has(.tk[data-look="dispatch"]) {
   background: #0e0e0c;
@@ -43,9 +43,10 @@ html:has(.tk[data-look="dispatch"]) {
   --tk-s-withdrawn: #8b8a80;
   --tk-s-quiet: #5c5b53;
 
-  --tk-font: "Arimo", Arial, Helvetica, sans-serif;
-  --tk-font-display: "Arimo", Arial, Helvetica, sans-serif;
-  --tk-font-data: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --tk-font: "Archivo Variable", Arial, Helvetica, sans-serif;
+  --tk-font-display: "Big Shoulders Display Variable", "Archivo Variable", Arial Narrow, sans-serif;
+  --tk-font-data: "Martian Mono Variable", ui-monospace, Consolas, monospace;
+  --tk-display-weight: 850;
   --tk-display-weight: 700;
   --tk-radius: 0px;
   --tk-radius-lg: 0px;
@@ -71,8 +72,9 @@ html:has(.tk[data-look="dispatch"]) {
   padding: 0.25rem 0.625rem;
   background: var(--dsp-orange);
   color: #0e0e0c;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 1.375rem;
+  font-weight: 900;
+  letter-spacing: 0.01em;
   text-transform: uppercase;
 }
 .tk[data-look="dispatch"] .tk-nav-links a { text-transform: uppercase; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; }
@@ -94,10 +96,11 @@ html:has(.tk[data-look="dispatch"]) {
   overflow: hidden;
   background: var(--dsp-orange);
   color: #0e0e0c;
-  font-size: clamp(1.125rem, 0.4rem + 1.67vw, 2rem);
-  font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: -0.03em;
+  font-family: var(--tk-font-display);
+  font-size: clamp(1.375rem, 0.5rem + 2.1vw, 2.5rem);
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: 0.005em;
   text-transform: uppercase;
 }
 .dsp-manifest span { display: inline-block; white-space: nowrap; }
@@ -132,7 +135,7 @@ html:has(.tk[data-look="dispatch"]) {
   background: var(--dsp-stock);
   box-shadow: 0 1px 0 #cfcdc0, 0 22px 30px -16px rgb(0 0 0 / 0.9);
   color: #0e0e0c;
-  font-family: "Arimo", Arial, Helvetica, sans-serif;
+  font-family: var(--tk-font);
   text-align: left;
   rotate: var(--tilt, 0deg);
   transition: rotate 520ms var(--tk-ease), translate 520ms var(--tk-ease), scale 520ms var(--tk-ease), box-shadow 240ms;
@@ -150,9 +153,10 @@ html:has(.tk[data-look="dispatch"]) {
   display: flex;
   justify-content: space-between;
   gap: 0.75rem;
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: 0.6875rem;
+  font-family: var(--tk-font-data);
+  font-size: 0.625rem;
   font-weight: 500;
+  font-stretch: 87.5%;
   text-transform: uppercase;
 }
 .dsp-label-top { padding-bottom: 0.625rem; border-bottom: 3px solid #0e0e0c; }
@@ -160,10 +164,11 @@ html:has(.tk[data-look="dispatch"]) {
 .dsp-label-to { display: grid; gap: 0.125rem; min-height: 7.75rem; align-content: start; }
 .dsp-small { font-size: 0.625rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .dsp-company {
-  font-size: 1.625rem;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.03em;
+  font-family: var(--tk-font-display);
+  font-size: 2rem;
+  font-weight: 850;
+  line-height: 0.94;
+  letter-spacing: 0.005em;
   text-transform: uppercase;
   text-wrap: balance;
   overflow-wrap: anywhere;
@@ -186,9 +191,10 @@ html:has(.tk[data-look="dispatch"]) {
   place-items: center;
   background: #0e0e0c;
   color: var(--dsp-stock);
-  font-size: 1.5rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-family: var(--tk-font-display);
+  font-size: 1.75rem;
+  font-weight: 900;
+  letter-spacing: 0.01em;
 }
 .dsp-label[data-status="offer"] .dsp-code,
 .dsp-label[data-status="accepted"] .dsp-code { background: #0b8a5c; }
@@ -196,7 +202,7 @@ html:has(.tk[data-look="dispatch"]) {
 .dsp-label[data-status="rejected"] .dsp-code,
 .dsp-label[data-status="withdrawn"] .dsp-code { background: transparent; box-shadow: inset 0 0 0 3px #0e0e0c; color: #0e0e0c; font-size: 1.125rem; }
 .dsp-stage-words { display: grid; gap: 0.25rem; }
-.dsp-stage-name { font-size: 1.0625rem; font-weight: 700; line-height: 1.05; letter-spacing: -0.01em; text-transform: uppercase; }
+.dsp-stage-name { font-family: var(--tk-font-display); font-size: 1.3125rem; font-weight: 800; line-height: 1; letter-spacing: 0.01em; text-transform: uppercase; }
 .dsp-stage-plain { display: flex; align-items: center; gap: 0.375rem; font-size: 0.8125rem; }
 .dsp-barcode { width: 100%; height: 2.75rem; fill: #0e0e0c; }
 
@@ -228,14 +234,15 @@ html:has(.tk[data-look="dispatch"]) {
   min-height: 4.75rem;
   padding: 0.75rem var(--tk-gutter) 0.75rem;
   border-top: 2px solid #33322d;
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: 0.8125rem;
+  font-family: var(--tk-font-data);
+  font-size: 0.75rem;
+  font-stretch: 87.5%;
 }
 .dsp-readout-scan { display: flex; align-items: center; gap: 1.25rem; }
 .dsp-readout-data { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .dsp-readout-count { color: var(--dsp-red); font-weight: 700; }
 .dsp-readout-main { display: grid; gap: 0.125rem; min-width: min(22rem, 50vw); }
-.dsp-readout-main strong { font-family: "Arimo", Arial, sans-serif; font-size: 1.125rem; font-weight: 700; text-transform: uppercase; letter-spacing: -0.01em; }
+.dsp-readout-main strong { font-family: var(--tk-font-display); font-size: 1.4375rem; font-weight: 800; line-height: 1.05; text-transform: uppercase; letter-spacing: 0.01em; }
 .dsp-readout-main span { color: #b9b7ab; }
 .dsp-readout-hint { color: #b9b7ab; }
 .dsp-readout-run { display: none; }
@@ -275,17 +282,17 @@ html:has(.tk[data-look="dispatch"]) {
   border-bottom: 3px solid #0e0e0c;
 }
 .tk[data-look="dispatch"] .tk-section-head h2 {
-  font-size: clamp(1.5rem, 1rem + 1.8vw, 2.5rem);
-  line-height: 1;
-  letter-spacing: -0.035em;
+  font-size: clamp(1.875rem, 1.2rem + 2.2vw, 3.125rem);
+  line-height: 0.95;
+  letter-spacing: 0.005em;
   text-transform: uppercase;
 }
 .tk[data-look="dispatch"] .tk-section-head p { max-width: 60ch; }
 .tk[data-look="dispatch"] .tk-readings li { font-size: 1.0625rem; font-weight: 700; border-top-color: #0e0e0c; }
 .tk[data-look="dispatch"] .tk-readings li:first-child { border-top: 0; padding-top: 0; }
 .tk[data-look="dispatch"] .tk-funnel-track { border-left-width: 3px; }
-.tk[data-look="dispatch"] .tk-row-company { text-transform: uppercase; letter-spacing: -0.01em; }
-.tk[data-look="dispatch"] .tk-panel-title { text-transform: uppercase; letter-spacing: -0.03em; line-height: 1; }
+.tk[data-look="dispatch"] .tk-row-company { font-family: var(--tk-font-display); font-size: 1.1875rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.01em; }
+.tk[data-look="dispatch"] .tk-panel-title { font-family: var(--tk-font-display); font-weight: 900; text-transform: uppercase; letter-spacing: 0.005em; line-height: 0.95; }
 .tk[data-look="dispatch"] .tk-panel { border-left: 0.75rem solid var(--dsp-orange); }
 .tk[data-look="dispatch"] .tk-panel-form { border: 2px solid #0e0e0c; border-top: 0.75rem solid var(--dsp-orange); }
 .tk[data-look="dispatch"] .tk-panel-head { border-bottom: 3px solid #0e0e0c; }
