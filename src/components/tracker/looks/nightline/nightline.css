@@ -259,6 +259,7 @@ html:has(.tk[data-look="nightline"]) {
 }
 .nl-train[data-line="quiet"] .nl-car { fill: var(--nl-night); stroke: var(--nl-porcelain); }
 .nl-train[data-line="ended"] .nl-car { fill: #8a94bb; }
+.nl-train[data-won] .nl-car { fill: #0fb58f; }
 .nl-train[data-line="yard"] .nl-car { fill: var(--nl-night); stroke: #8a94bb; stroke-dasharray: 3 2; }
 .nl-train:hover .nl-car,
 .nl-train:focus-visible .nl-car,

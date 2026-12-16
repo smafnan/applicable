@@ -50,12 +50,16 @@ interface Train {
   y: number;
   w: number;
   due: boolean;
+  /** Accepted: it reached the end of the line and is no longer moving. */
+  won: boolean;
 }
 
 interface Network {
   trains: Train[];
   /** How many wait at each stop, line by line. */
   counts: Record<LineKey, number[]>;
+  /** Accepted offers: they wait at Offer but are not counted as moving. */
+  won: number;
   /** Unsent ones that did not fit in the yard. */
   yardMore: number;
 }
@@ -72,6 +76,7 @@ function buildNetwork(rows: readonly TrackerRow[], dueIds: ReadonlySet<string>):
   const counts: Record<LineKey, number[]> = { main: [0, 0, 0, 0], quiet: [0, 0, 0, 0], ended: [0, 0, 0, 0] };
   const queues = new Map<string, TrackerRow[]>();
   const yard: TrackerRow[] = [];
+  let won = 0;
   const ordered = [...rows].sort((a, b) => (a.appliedOn ?? "").localeCompare(b.appliedOn ?? "") || a.id.localeCompare(b.id));
   for (const row of ordered) {
     const { line, stop } = placeOf(row);
@@ -79,7 +84,8 @@ function buildNetwork(rows: readonly TrackerRow[], dueIds: ReadonlySet<string>):
       yard.push(row);
       continue;
     }
-    counts[line][stop] += 1;
+    if (row.status === "accepted") won += 1;
+    else counts[line][stop] += 1;
     const key = `${line}:${stop}`;
     queues.set(key, [...(queues.get(key) ?? []), row]);
   }
@@ -91,10 +97,10 @@ function buildNetwork(rows: readonly TrackerRow[], dueIds: ReadonlySet<string>):
     const start = stop > 0 ? STOPS[stop - 1].x + 30 : line === "main" ? FORK + 18 : FORK + RISE + 12;
     const step = list.length > 1 ? Math.min(25, (first - start) / (list.length - 1)) : 0;
     const w = list.length > 1 ? Math.max(7, Math.min(19, step - 5)) : 19;
-    list.forEach((row, i) => trains.push({ row, line, stop, x: first - i * step, y: LINE_Y[line], w, due: dueIds.has(row.id) }));
+    list.forEach((row, i) => trains.push({ row, line, stop, x: first - i * step, y: LINE_Y[line], w, due: dueIds.has(row.id), won: row.status === "accepted" }));
   }
-  yard.slice(0, YARD_SHOWN).forEach((row, i) => trains.push({ row, line: "yard", stop: -1, x: DEPOT, y: MAIN - 32 - i * 18, w: 19, due: dueIds.has(row.id) }));
-  return { trains, counts, yardMore: Math.max(0, yard.length - YARD_SHOWN) };
+  yard.slice(0, YARD_SHOWN).forEach((row, i) => trains.push({ row, line: "yard", stop: -1, x: DEPOT, y: MAIN - 32 - i * 18, w: 19, due: dueIds.has(row.id), won: false }));
+  return { trains, counts, won, yardMore: Math.max(0, yard.length - YARD_SHOWN) };
 }
 
 const sum = (list: readonly number[]) => list.reduce((total, n) => total + n, 0);
@@ -103,7 +109,7 @@ const pct = (value: number, of: number) => `${((value / of) * 100).toFixed(2)}%`
 
 function remarkOf(train: Train): string {
   const { row } = train;
-  if (train.line === "ended") return row.statusLabel;
+  if (train.line === "ended" || train.won) return row.statusLabel;
   if (row.quietDays === null) return "";
   if (train.line === "quiet") return `quiet ${row.quietDays} d`;
   return row.quietDays === 0 ? "news today" : `news ${row.quietDays} d ago`;
@@ -190,7 +196,7 @@ function LineMap({ model, net, stop, choose }: { model: TrackerModel; net: Netwo
               role="button"
               tabIndex={0}
               aria-pressed={stop === k}
-              aria-label={`${s.label}: ${m} moving, ${q} gone quiet, ${e} ended here`}
+              aria-label={`${s.label}: ${m} moving, ${k === 3 && net.won ? `${net.won} accepted, ` : ""}${q} gone quiet, ${e} ended here`}
               onClick={pick}
               onKeyDown={(event) => onEnter(event, pick)}
             >
@@ -200,7 +206,7 @@ function LineMap({ model, net, stop, choose }: { model: TrackerModel; net: Netwo
                 {s.label}
               </text>
               {k < 2 ? <StopMark x={s.x} line="quiet" n={q} /> : null}
-              <StopMark x={s.x} line="main" n={m} />
+              <StopMark x={s.x} line="main" n={k === 3 ? m + net.won : m} />
               <StopMark x={s.x} line="ended" n={e} />
             </g>
           );
@@ -215,6 +221,7 @@ function LineMap({ model, net, stop, choose }: { model: TrackerModel; net: Netwo
               className="nl-train"
               transform={`translate(${t.x.toFixed(1)} ${t.y})`}
               data-line={t.line}
+              data-won={t.won || undefined}
               data-on={(stop >= 0 && t.stop === stop) || undefined}
               data-active={active === t || undefined}
               role="button"
@@ -227,9 +234,12 @@ function LineMap({ model, net, stop, choose }: { model: TrackerModel; net: Netwo
               onFocus={() => setFocus(row.id)}
               onBlur={() => setFocus((current) => (current === row.id ? null : current))}
             >
-              <rect className="nl-hit" x={-Math.max(t.w, 12) / 2 - 1} y={-17} width={Math.max(t.w, 12) + 2} height={34} />
-              {t.due ? <rect className="nl-halo" x={-t.w / 2 - 4} y={-10.5} width={t.w + 8} height={21} rx={10.5} /> : null}
-              <rect className="nl-car" x={-t.w / 2} y={-6.5} width={t.w} height={13} rx={Math.min(6.5, t.w / 2)} />
+              {/* The page places the train; the arrival animation moves only this inner layer, so the two never fight. */}
+              <g className="nl-train-in">
+                <rect className="nl-hit" x={-Math.max(t.w, 12) / 2 - 1} y={-17} width={Math.max(t.w, 12) + 2} height={34} />
+                {t.due ? <rect className="nl-halo" x={-t.w / 2 - 4} y={-10.5} width={t.w + 8} height={21} rx={10.5} /> : null}
+                <rect className="nl-car" x={-t.w / 2} y={-6.5} width={t.w} height={13} rx={Math.min(6.5, t.w / 2)} />
+              </g>
             </g>
           );
         })}
@@ -258,7 +268,8 @@ function Board({ model, net, stop, choose }: { model: TrackerModel; net: Network
   const clock = new Date(now);
   const here = stop >= 0 ? net.trains.filter((t) => t.stop === stop) : [];
   const groups: Array<[string, Train[]]> = [
-    ["Moving", here.filter((t) => t.line === "main")],
+    ["Moving", here.filter((t) => t.line === "main" && !t.won)],
+    ["Accepted", here.filter((t) => t.won)],
     ["Gone quiet", here.filter((t) => t.line === "quiet")],
     ["Ended here", here.filter((t) => t.line === "ended")],
   ];
@@ -310,6 +321,7 @@ function Board({ model, net, stop, choose }: { model: TrackerModel; net: Network
               </tr>
             </tfoot>
           </table>
+          {net.won ? <p className="nl-board-note">{net.won} accepted: the line ends there.</p> : null}
 
           <h3>Needs you next</h3>
           {due.length ? (
@@ -331,7 +343,7 @@ function Board({ model, net, stop, choose }: { model: TrackerModel; net: Network
       ) : (
         <div className="nl-board-body">
           <p className="nl-board-sum">
-            {groups[0][1].length} moving, {groups[1][1].length} gone quiet, {groups[2][1].length} ended here.
+            {groups[0][1].length} moving{groups[1][1].length ? `, ${groups[1][1].length} accepted` : ""}, {groups[2][1].length} gone quiet, {groups[3][1].length} ended here.
           </p>
           {here.length === 0 ? <p className="nl-board-note">No one is at this stop.</p> : null}
           {groups.map(([title, list]) =>
@@ -382,6 +394,10 @@ export function NightLine({ model, onLog }: LookProps) {
   const count = model.rows.length;
   const hasTrains = s.sent > 0;
 
+  // Every sent application is counted once: moving, quiet, ended or accepted.
+  const headline =
+    [`${s.open - s.quiet} still moving`, `${s.quiet} gone quiet`, `${s.closed} ended`, ...(s.byStatus.accepted ? [`${s.byStatus.accepted} accepted`] : [])].join(", ") + ".";
+
   const net = useMemo(() => buildNetwork(model.rows, new Set(model.due.map((item) => item.appId))), [model.rows, model.due]);
 
   useMotion(
@@ -398,11 +414,8 @@ export function NightLine({ model, onLog }: LookProps) {
         gsap.from(".nl-quiet, .nl-yard, .nl-end, .nl-note", { opacity: 0, duration: 0.8, ease: "power2.out", delay: 0.9 });
         // These fade in CSS too (a stop dims when another is picked), so both ends are named and the inline value is cleared after.
         gsap.fromTo(".nl-station", { opacity: 0 }, { opacity: 1, duration: 0.7, ease: "power2.out", stagger: 0.16, delay: 0.5, clearProps: "opacity" });
-        const trains = gsap.utils.toArray<SVGGElement>(".nl-train", el);
-        if (trains.length) {
-          gsap.fromTo(trains, { opacity: 0 }, { opacity: 1, duration: 0.9, ease: "power2.out", stagger: 0.03, delay: 0.9, clearProps: "opacity" });
-          gsap.from(trains, { x: "-=150", duration: 1.2, ease: "power3.out", stagger: 0.03, delay: 0.9 });
-        }
+        const trains = gsap.utils.toArray<SVGGElement>(".nl-train-in", el);
+        if (trains.length) gsap.from(trains, { x: -150, opacity: 0, duration: 1.2, ease: "power3.out", stagger: 0.03, delay: 0.9 });
         gsap.from(".nl-board", { x: 40, opacity: 0, duration: 1.1, ease: "expo.out", delay: 0.35, clearProps: "transform,opacity" });
 
         const mm = gsap.matchMedia();
@@ -463,9 +476,7 @@ export function NightLine({ model, onLog }: LookProps) {
               {hasTrains ? (
                 <h1 className="nl-title">
                   <span>{s.sent} sent.</span>{" "}
-                  <span>
-                    {s.open - s.quiet} still moving, {s.quiet} gone quiet, {s.closed} ended.
-                  </span>
+                  <span>{headline}</span>
                 </h1>
               ) : (
                 <div className="nl-empty">

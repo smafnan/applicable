@@ -252,6 +252,8 @@ html:has(.tk[data-look="dispatch"]) {
   }
   .dsp-stage[data-run] .dsp-window { overflow: hidden; }
   .dsp-readout { grid-template-columns: 1fr auto 1fr; padding-bottom: 1rem; }
+  /* On the held screen, the corner below the readout is left to the look chooser. */
+  .dsp-stage[data-run] .dsp-readout { padding-bottom: 4.25rem; }
   .dsp-readout-scan { grid-column: 2; }
   .dsp-readout-data { grid-column: 3; justify-self: end; }
 }

@@ -19,6 +19,8 @@ const DAYS = 84;
 const DAY_MS = 86_400_000;
 /** The width of a column in its own drawing, and of a line at each stage. */
 const COL = 40;
+/** The wall is never split into fewer columns than this, so a handful of applications keep the width of a line. */
+const MIN_COLS = 12;
 const STAGE: Partial<Record<ApplicationStatus, number>> = { applied: 1, screening: 2, interview: 3, offer: 4 };
 const WIDTH = [0, 3, 10, 20, 34];
 const ENDINGS: readonly ApplicationStatus[] = ["accepted", "rejected", "withdrawn"];
@@ -130,7 +132,7 @@ function Wall({ model, slots, order, picked, pick }: { model: TrackerModel; slot
   };
 
   return (
-    <div className="ro-wall" style={{ "--n": Math.max(1, rows.length) } as CSSProperties}>
+    <div className="ro-wall" style={{ "--n": Math.max(MIN_COLS, rows.length) } as CSSProperties}>
       <div className="ro-axis" aria-hidden="true">
         {ticks.map((d) => (
           <span key={d} style={{ top: `${(d / DAYS) * 100}%` }}>

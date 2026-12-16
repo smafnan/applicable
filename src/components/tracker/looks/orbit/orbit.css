@@ -374,6 +374,8 @@ html:has(.tk[data-look="orbit"]) {
   .orbit-hero { grid-template-columns: var(--orbit-panel) minmax(0, 1fr); min-height: 0; }
   .orbit-panel { padding: 6.5rem var(--tk-gutter) 5.5rem; }
   .orbit-field { min-height: 0; padding: 4.5rem var(--tk-gutter) 1.25rem 2.5rem; }
+  /* The look chooser sits in the bottom-left corner and can reach past the panel: the slider starts after it. */
+  .orbit-foot { padding-left: max(0px, calc(var(--tk-gutter) + 29rem - max(21rem, 35vw) - 2.5rem)); }
   .orbit-sky-wrap { flex: 1; min-height: 0; container-type: size; }
   .orbit-sky { width: min(100cqw, 100cqh); }
   .orbit-labels { font-size: clamp(0.625rem, 1.85cqmin, 0.8125rem); }
