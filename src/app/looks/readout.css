@@ -1,0 +1,301 @@
+/*
+ * Readout. One white ink on black, one face: Martian Mono, set narrow for
+ * reading. Things are chosen or pointed at by printing them in reverse,
+ * white with black type. Colour is kept for meaning only (a match, a gap,
+ * the AI's words), never for decoration.
+ */
+html[data-look="readout"] {
+  color-scheme: dark;
+
+  --font-sans: "Martian Mono Variable", ui-monospace, Consolas, monospace;
+  --font-display: "Martian Mono Variable", ui-monospace, Consolas, monospace;
+  --font-mono: "Martian Mono Variable", ui-monospace, Consolas, monospace;
+
+  --color-canvas: #000000;
+  --color-canvas-deep: #000000;
+  --color-surface: #0a0a0a;
+  --color-surface-soft: #111111;
+  --color-surface-sunken: #050505;
+  --color-line: #2a2a2a;
+  --color-line-strong: #5a5a5a;
+  --color-ink: #ffffff;
+  --color-ink-soft: #e0e0e0;
+  --color-ink-muted: #b3b3b3;
+  --color-ink-faint: #9c9c9c;
+  --color-ink-ghost: #555555;
+
+  --color-ask: #60a5fa;
+  --color-ask-soft: #0b1a2e;
+  --color-ask-line: #1e3f6e;
+  --color-ask-ink: #93c5fd;
+  --color-you: #facc15;
+  --color-you-soft: #221d04;
+  --color-you-line: #5a4b0c;
+  --color-you-ink: #fde047;
+  --color-mark: #fb7185;
+  --color-mark-soft: #2a0b12;
+  --color-mark-line: #6b1d2c;
+  --color-mark-ink: #fda4af;
+
+  --color-accent-50: #1a1a1a;
+  --color-accent-100: #262626;
+  --color-accent-200: #3d3d3d;
+  --color-accent-300: #666666;
+  --color-accent-400: #8c8c8c;
+  --color-accent-500: #bfbfbf;
+  --color-accent-600: #ffffff;
+  --color-accent-700: #e6e6e6;
+  --color-accent-800: #cccccc;
+  --color-accent-900: #ffffff;
+
+  --color-on-accent: #000000;
+  --color-on-tone: #000000;
+
+  --color-matched: #4ade80;
+  --color-matched-soft: #0c1f14;
+  --color-matched-line: #1f5a34;
+  --color-matched-ink: #86efac;
+  --color-close: #2dd4bf;
+  --color-close-soft: #0a1f1d;
+  --color-close-line: #1c5550;
+  --color-close-ink: #7ee8da;
+  --color-ai: #a78bfa;
+  --color-ai-soft: #17122b;
+  --color-ai-line: #3f3470;
+  --color-ai-ink: #c4b5fd;
+  --color-attention: #fbbf24;
+  --color-attention-soft: #231a05;
+  --color-attention-line: #5c4510;
+  --color-attention-ink: #fcd34d;
+  --color-gap: var(--color-mark);
+  --color-gap-soft: var(--color-mark-soft);
+  --color-gap-line: var(--color-mark-line);
+  --color-gap-ink: var(--color-mark-ink);
+  --color-neutral-soft: #141414;
+  --color-neutral-line: #333333;
+  --color-neutral-ink: #d4d4d4;
+
+  --radius-control: 0px;
+  --radius-card: 0px;
+  --radius-panel: 0px;
+  --radius-button: 0px;
+
+  --shadow-hairline: none;
+  --shadow-card: none;
+  --shadow-raised: 0 0 0 1px #ffffff;
+  --shadow-overlay: 0 0 0 1px #ffffff, 8px 8px 0 #1f1f1f;
+  --shadow-press: inset 0 0 0 1px #ffffff;
+
+  scrollbar-color: #5a5a5a #000000;
+}
+
+html[data-look="readout"] body {
+  font-size: 0.875rem;
+  font-stretch: 87.5%;
+  letter-spacing: -0.01em;
+}
+html[data-look="readout"] ::selection {
+  background-color: #ffffff;
+  color: #000000;
+}
+html[data-look="readout"] :focus-visible {
+  outline-color: #ffffff;
+}
+
+/* ---------------- type ---------------- */
+
+html[data-look="readout"] .text-display {
+  font-weight: 780;
+  font-stretch: 87.5%;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+}
+html[data-look="readout"] .text-numeral {
+  font-weight: 800;
+  font-stretch: 100%;
+  letter-spacing: -0.04em;
+}
+html[data-look="readout"] .text-eyebrow {
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+/* A block cursor after every page title, as on a terminal waiting for you. */
+html[data-look="readout"] .ui-page-title::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 0.82em;
+  margin-left: 0.18em;
+  vertical-align: -0.06em;
+  background: #ffffff;
+  animation: readout-cursor 1.1s steps(1) infinite;
+}
+@keyframes readout-cursor {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* ---------------- the shell ---------------- */
+
+html[data-look="readout"] .shell-side {
+  border-right-color: #ffffff;
+}
+html[data-look="readout"] .shell-top {
+  border-bottom-color: #ffffff;
+}
+html[data-look="readout"] .shell-bottom {
+  border-top-color: #ffffff;
+  background: #000000;
+}
+html[data-look="readout"] .shell-link,
+html[data-look="readout"] .shell-tab {
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+html[data-look="readout"] .shell-link:hover,
+html[data-look="readout"] .shell-link[aria-current="page"] {
+  background: #ffffff;
+  color: #000000;
+  box-shadow: none;
+}
+html[data-look="readout"] .shell-tab[aria-current="page"] {
+  background: #ffffff;
+  color: #000000;
+}
+html[data-look="readout"] .shell-new,
+html[data-look="readout"] .shell-new-fab {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  box-shadow: none;
+}
+html[data-look="readout"] .shell-new:hover {
+  background: #000000;
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px #ffffff;
+}
+html[data-look="readout"] .shell-new-fab {
+  --tw-ring-color: #000000;
+}
+
+/* The mark: one plate filled, one drawn hollow, the way this look tells things apart. */
+html[data-look="readout"] .shell-plate-ask {
+  border-radius: 0;
+  background: #ffffff;
+}
+html[data-look="readout"] .shell-plate-you {
+  border-radius: 0;
+  background: #000000;
+  box-shadow: inset 0 0 0 2px #ffffff;
+  mix-blend-mode: normal;
+}
+html[data-look="readout"] .shell-wordmark {
+  font-size: 1.0625rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* How far down the page you are: a line along the top edge. */
+html[data-look="readout"] .shell-body::before {
+  content: "";
+  position: fixed;
+  z-index: 50;
+  top: 0;
+  left: 0;
+  width: calc(var(--scroll, 0) * 100%);
+  height: 2px;
+  background: #ffffff;
+  pointer-events: none;
+}
+@media print {
+  html[data-look="readout"] .shell-body::before {
+    display: none;
+  }
+}
+
+/* ---------------- primitives: pointed at means printed in reverse ---------------- */
+
+html[data-look="readout"] .ui-button {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  box-shadow: none;
+}
+html[data-look="readout"] .ui-button-link {
+  text-transform: none;
+  letter-spacing: 0;
+}
+html[data-look="readout"] .ui-button-primary:not(:disabled):hover {
+  background: #000000;
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px #ffffff;
+}
+html[data-look="readout"] .ui-button-secondary:not(:disabled):hover,
+html[data-look="readout"] .ui-button-ghost:not(:disabled):hover {
+  border-color: #ffffff;
+  background: #ffffff;
+  color: #000000;
+}
+html[data-look="readout"] .ui-card.hover\:shadow-raised:hover {
+  border-color: #ffffff;
+  transform: none;
+}
+html[data-look="readout"] .ui-choice[data-state="checked"],
+html[data-look="readout"] [data-variant="pill"] > .ui-tab[data-state="active"] {
+  background: #ffffff;
+  color: #000000;
+  box-shadow: none;
+}
+html[data-look="readout"] .ui-tab {
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  font-size: 0.75rem;
+}
+
+html[data-look="readout"] .mix-blend-multiply {
+  mix-blend-mode: screen;
+}
+html[data-look="readout"] .marked-you {
+  color: #000000;
+}
+
+/* ---------------- the home page's press: the job printed in reverse ---------------- */
+
+html[data-look="readout"] .press-plate-ask {
+  background: #ffffff;
+}
+html[data-look="readout"] .press-plate-you {
+  background: #000000;
+  mix-blend-mode: normal;
+  box-shadow: inset 0 0 0 1px #ffffff;
+}
+html[data-look="readout"] .press-job {
+  --color-ink: #000000;
+  --color-ink-soft: #1a1a1a;
+  --color-ink-muted: #333333;
+  --color-surface: #ffffff;
+  --color-line: #000000;
+}
+html[data-look="readout"] .press-input {
+  --color-ink: #ffffff;
+  --color-ink-soft: #e0e0e0;
+  --color-ink-muted: #b3b3b3;
+  --color-surface: #0a0a0a;
+  --color-line: #2a2a2a;
+  box-shadow: none;
+}
+
+html[data-look="readout"] .fits-ask {
+  padding: 0 0.08em;
+  background: #ffffff;
+  color: #000000;
+}
+html[data-look="readout"] .fits-you {
+  display: none;
+}

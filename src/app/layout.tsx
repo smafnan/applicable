@@ -6,6 +6,7 @@ import "./looks/looks.css";
 import "./looks/orbit.css";
 import "./looks/dispatch.css";
 import "./looks/nightline.css";
+import "./looks/readout.css";
 
 export const metadata: Metadata = {
   title: { default: "Applicable", template: "%s · Applicable" },
