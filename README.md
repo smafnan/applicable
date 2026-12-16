@@ -28,6 +28,15 @@ and export.
   upload a sample CV (PDF or screenshot) and its design is recreated for your content.
 - **Export** — PDF (print dialog, real selectable text), Word `.docx` (always
   single-column and ATS-safe), plain text, or copy to clipboard.
+- **Tracker** (`/tracker`) — every application with its dated history: what was sent and
+  when, what is waiting, interviewing, offered or closed, and which have had no news for
+  14 days. The figures are read out in plain sentences, with a weekly sent-and-answered
+  chart, how far applications got, which sources get answers, what needs you this week,
+  and a full list you can filter, sort and edit. Applications sent outside the app can be
+  logged by hand. With no applications yet it shows invented sample data, clearly marked.
+  The screen currently comes in five looks (Orbit, Dispatch, Night Line, Readout and
+  Plain), chosen at the bottom left or with `#orbit`, `#dispatch`, `#nightline`,
+  `#readout` or `#plain` in the address.
 
 Your profile and applications are stored in your browser (IndexedDB). Nothing is kept
 on the server. Email addresses and phone numbers are removed in code before any text
@@ -125,6 +134,8 @@ src/components/document/    CV + cover-letter renderer, pagination, print-to-PDF
 src/components/workspace/   editor, live preview, score panel
 src/components/wizard/      new-application flow
 src/components/ui/          design-system primitives
+src/components/tracker/     the tracker: its data model, shared charts and panels, and one folder per look
+src/lib/tracker.ts          tracker figures, history and analysis sentences (pure functions)
 ```
 
 The drafting pipeline (`src/lib/ai/pipeline.ts`): analyse job → match keywords → tailor
