@@ -3,6 +3,9 @@ import { DEFAULT_LOOK, LOOK_SCRIPT } from "@/lib/look";
 import "./fonts";
 import "./globals.css";
 import "./looks/looks.css";
+import "./looks/orbit.css";
+import "./looks/dispatch.css";
+import "./looks/nightline.css";
 
 export const metadata: Metadata = {
   title: { default: "Applicable", template: "%s · Applicable" },

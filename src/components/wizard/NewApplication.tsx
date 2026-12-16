@@ -371,9 +371,9 @@ function Wizard() {
           </Callout>
         ) : null}
 
-        <div className="rounded-[2px] bg-ask p-4 sm:p-5">
+        <div className="press-plate-ask press-job rounded-[2px] bg-ask p-4 sm:p-5">
           <h2 className="mb-3 text-[0.9375rem] font-bold text-ink">The job</h2>
-        <Card padding="none" className="overflow-hidden rounded-[2px] border-0 shadow-raised">
+        <Card padding="none" className="press-input overflow-hidden rounded-[2px] border-0 shadow-raised">
           <Textarea
             autoGrow
             minRows={9}

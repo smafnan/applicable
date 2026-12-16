@@ -70,7 +70,7 @@ export function SegmentedControl<T extends string = string>({
           disabled={option.disabled}
           aria-label={option["aria-label"]}
           className={cn(
-            "inline-flex min-w-0 items-center justify-center gap-1.5 rounded-control px-3 font-semibold whitespace-nowrap text-ink-muted select-none",
+            "ui-choice inline-flex min-w-0 items-center justify-center gap-1.5 rounded-control px-3 font-semibold whitespace-nowrap text-ink-muted select-none",
             "transition-[background-color,color,box-shadow] duration-150 ease-soft hover:text-ink",
             "data-[state=checked]:bg-surface data-[state=checked]:text-ink data-[state=checked]:shadow-card",
             "disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0",

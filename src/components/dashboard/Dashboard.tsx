@@ -56,11 +56,11 @@ const STATUS_BADGE: Record<ApplicationStatus, Pick<BadgeProps, "tone" | "variant
 /** The word "fits", printed as the posting's plate and yours, sliding into register. */
 function Fits() {
   return (
-    <span className="relative isolate inline-block">
-      <span aria-hidden="true" className="text-ask">
+    <span className="fits relative isolate inline-block">
+      <span aria-hidden="true" className="fits-ask text-ask">
         fits
       </span>
-      <span aria-hidden="true" className="absolute inset-0 animate-register text-you mix-blend-multiply [--from-x:0.16em] [--from-y:0.11em]">
+      <span aria-hidden="true" className="fits-you absolute inset-0 animate-register text-you mix-blend-multiply [--from-x:0.16em] [--from-y:0.11em]">
         fits
       </span>
       <span className="sr-only">fits</span>
@@ -112,18 +112,19 @@ function Press({ hydrated, profile }: { hydrated: boolean; profile: MasterProfil
     router.push("/new");
   };
   return (
-    <div className="relative isolate grid grid-cols-1 lg:grid-cols-[36fr_30fr_34fr] lg:grid-rows-[auto_5.5rem_auto]">
-      <span aria-hidden="true" className="col-span-full row-start-1 row-end-3 rounded-[2px] bg-ask lg:col-start-1 lg:col-end-3" />
-      <span aria-hidden="true" className="col-span-full row-start-2 row-end-4 rounded-[2px] bg-you mix-blend-multiply lg:col-start-2 lg:col-end-4" />
+    // `press-*` classes: hooks for the looks, which redraw the two plates in their own colours.
+    <div className="press relative isolate grid grid-cols-1 lg:grid-cols-[36fr_30fr_34fr] lg:grid-rows-[auto_5.5rem_auto]">
+      <span aria-hidden="true" className="press-plate-ask col-span-full row-start-1 row-end-3 rounded-[2px] bg-ask lg:col-start-1 lg:col-end-3" />
+      <span aria-hidden="true" className="press-plate-you col-span-full row-start-2 row-end-4 rounded-[2px] bg-you mix-blend-multiply lg:col-start-2 lg:col-end-4" />
 
-      <div className="relative col-span-full row-start-1 p-4 sm:p-5 lg:col-start-1 lg:col-end-3">
+      <div className="press-job relative col-span-full row-start-1 p-4 sm:p-5 lg:col-start-1 lg:col-end-3">
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <h2 className="text-[0.9375rem] font-bold text-ink">The job</h2>
           <p className="text-xs font-semibold text-ink">
             {isLink ? `Link to ${hostnameOf(trimmed)}` : trimmed ? `${countWords(trimmed)} words` : "A link or the pasted text"}
           </p>
         </div>
-        <div className="overflow-hidden rounded-[2px] bg-surface shadow-raised">
+        <div className="press-input overflow-hidden rounded-[2px] bg-surface shadow-raised">
           <Textarea
             autoGrow
             minRows={5}
@@ -141,19 +142,19 @@ function Press({ hydrated, profile }: { hydrated: boolean; profile: MasterProfil
         </div>
       </div>
 
-      <p className="relative col-start-1 row-start-2 hidden items-center gap-1.5 px-5 text-xs font-semibold text-ink lg:flex">
+      <p className="press-job press-hint relative col-start-1 row-start-2 hidden items-center gap-1.5 px-5 text-xs font-semibold text-ink lg:flex">
         <Kbd>Ctrl</Kbd>
         <Kbd>Enter</Kbd>
         starts it
       </p>
 
-      <div className="relative col-span-full row-start-2 flex items-center justify-center px-4 py-4 lg:col-start-2 lg:col-end-3 lg:py-0">
+      <div className="press-go relative col-span-full row-start-2 flex items-center justify-center px-4 py-4 lg:col-start-2 lg:col-end-3 lg:py-0">
         <Button variant="primary" size="lg" fullWidth disabled={!trimmed} trailingIcon={<ArrowRight aria-hidden="true" />} onClick={go} className="disabled:opacity-100 disabled:bg-ink/55">
           Tailor my CV
         </Button>
       </div>
 
-      <div className="relative col-span-full row-start-3 px-4 pt-1 pb-5 sm:px-5 lg:col-start-3 lg:row-start-2 lg:row-end-4 lg:pt-4 lg:pl-6">
+      <div className="press-you relative col-span-full row-start-3 px-4 pt-1 pb-5 sm:px-5 lg:col-start-3 lg:row-start-2 lg:row-end-4 lg:pt-4 lg:pl-6">
         <h2 className="mb-2 text-[0.9375rem] font-bold text-ink">You</h2>
         <YourPlate hydrated={hydrated} profile={profile} />
       </div>

@@ -37,7 +37,7 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        "relative inline-flex shrink-0 items-center justify-center gap-2 font-semibold whitespace-nowrap text-ink-muted select-none",
+        "ui-tab relative inline-flex shrink-0 items-center justify-center gap-2 font-semibold whitespace-nowrap text-ink-muted select-none",
         "transition-[color,background-color,box-shadow] duration-150 ease-soft hover:text-ink disabled:pointer-events-none disabled:opacity-45",
         "focus-visible:-outline-offset-2 [&_svg]:size-4 [&_svg]:shrink-0 group-data-fill/tabs:flex-1",
         // underline
