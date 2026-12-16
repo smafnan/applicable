@@ -39,7 +39,7 @@ export function Toaster() {
           description: "text-[0.8125rem] leading-relaxed text-ink-muted",
           icon: "mt-px flex size-5 shrink-0 items-center justify-center",
           actionButton:
-            "shrink-0 self-center rounded-control bg-ink px-3 py-1.5 text-[0.8125rem] font-semibold text-white transition-colors hover:bg-ink-soft pointer-coarse:min-h-11",
+            "shrink-0 self-center rounded-control bg-ink px-3 py-1.5 text-[0.8125rem] font-semibold text-on-tone transition-colors hover:bg-ink-soft pointer-coarse:min-h-11",
           cancelButton:
             "shrink-0 self-center rounded-control px-2.5 py-1.5 text-[0.8125rem] font-semibold text-ink-muted transition-colors hover:bg-ink/6 hover:text-ink pointer-coarse:min-h-11",
           closeButton: "border-line! bg-surface! text-ink-muted!",

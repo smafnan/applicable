@@ -50,7 +50,7 @@ export function Checkbox({
       aria-describedby={[control["aria-describedby"], descriptionId].filter(Boolean).join(" ") || undefined}
       aria-invalid={control["aria-invalid"]}
       className={cn(
-        "peer relative flex size-5 shrink-0 items-center justify-center rounded-md border border-line-strong bg-surface text-white shadow-hairline",
+        "peer relative flex size-5 shrink-0 items-center justify-center rounded-md border border-line-strong bg-surface text-on-accent shadow-hairline",
         "transition-[background-color,border-color] duration-150 hover:border-ink-ghost",
         "data-[state=checked]:border-accent-600 data-[state=checked]:bg-accent-600 data-[state=indeterminate]:border-accent-600 data-[state=indeterminate]:bg-accent-600",
         "disabled:pointer-events-none disabled:opacity-50",

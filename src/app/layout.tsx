@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
+import { DEFAULT_LOOK, LOOK_SCRIPT } from "@/lib/look";
 import "./fonts";
 import "./globals.css";
+import "./looks/looks.css";
 
 export const metadata: Metadata = {
   title: { default: "Applicable", template: "%s · Applicable" },
@@ -15,7 +17,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="h-full antialiased">
+    // The head script swaps in the saved look before the first paint, so the
+    // attribute can differ from the server's default: React keeps the DOM's.
+    <html lang="en" data-look={DEFAULT_LOOK} className="h-full antialiased" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: LOOK_SCRIPT }} />
+      </head>
       <body className="min-h-full">
         {children}
       </body>

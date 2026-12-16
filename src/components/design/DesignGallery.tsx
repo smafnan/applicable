@@ -56,7 +56,7 @@ export function DesignGallery({ designs, selectedId, onSelect, renderDoc, thumbW
                 {renderDoc(design)}
               </PageThumbnail>
               {selected ? (
-                <span className="absolute -top-2 -right-2 grid size-6 place-items-center rounded-[2px] bg-accent text-white shadow-card">
+                <span className="absolute -top-2 -right-2 grid size-6 place-items-center rounded-[2px] bg-accent text-on-accent shadow-card">
                   <Check aria-hidden="true" className="size-3.5" strokeWidth={3} />
                 </span>
               ) : null}

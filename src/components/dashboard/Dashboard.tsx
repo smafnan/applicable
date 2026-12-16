@@ -180,7 +180,7 @@ function SetupList({ profileReady, ai }: { profileReady: boolean; ai: AiStatus }
             <span
               className={cn(
                 "grid size-6 shrink-0 place-items-center rounded-[2px] text-xs font-bold",
-                step.done ? "bg-matched text-white" : i === current ? "bg-ink text-white" : "bg-neutral-soft text-neutral-ink",
+                step.done ? "bg-matched text-on-tone" : i === current ? "bg-ink text-on-tone" : "bg-neutral-soft text-neutral-ink",
               )}
             >
               {step.done ? <Check aria-hidden="true" className="size-4" strokeWidth={3} /> : i + 1}
@@ -267,7 +267,7 @@ function ApplicationRow({ app, onDelete }: { app: Application; onDelete: (app: A
 
 function FilterChip({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <Chip size="sm" tone="neutral" variant="outline" selected={selected} onClick={onClick} className={selected ? "border-ink bg-ink text-white ring-0" : undefined}>
+    <Chip size="sm" tone="neutral" variant="outline" selected={selected} onClick={onClick} className={selected ? "border-ink bg-ink text-on-tone ring-0" : undefined}>
       {children}
     </Chip>
   );

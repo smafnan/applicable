@@ -6,21 +6,22 @@ import { Spinner } from "./spinner";
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "link";
 export type ButtonSize = "sm" | "md" | "lg";
 
+// `ui-button` and `ui-button-<variant>` are hooks for the looks' stylesheets (src/app/looks).
 const BASE =
-  "relative inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-semibold select-none " +
+  "ui-button relative inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-button font-semibold select-none " +
   "transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-soft " +
   "active:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 " +
   "[&_svg]:pointer-events-none [&_svg]:shrink-0";
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent-600 text-white shadow-[0_1px_2px_rgb(13_17_20/0.32)] hover:bg-accent-700 active:bg-accent-800",
+    "ui-button-primary bg-accent-600 text-on-accent shadow-[0_1px_2px_rgb(13_17_20/0.32)] hover:bg-accent-700 active:bg-accent-800",
   secondary:
-    "border border-line-strong bg-surface text-ink shadow-hairline hover:border-ink-ghost hover:bg-surface-soft active:bg-surface-sunken",
-  ghost: "text-ink-soft hover:bg-ink/6 hover:text-ink active:bg-ink/10",
+    "ui-button-secondary border border-line-strong bg-surface text-ink shadow-hairline hover:border-ink-ghost hover:bg-surface-soft active:bg-surface-sunken",
+  ghost: "ui-button-ghost text-ink-soft hover:bg-ink/6 hover:text-ink active:bg-ink/10",
   danger:
-    "bg-gap-ink text-white shadow-[0_1px_2px_rgb(110_8_58/0.35)] hover:bg-[#8f0849] active:bg-[#7a063e]",
-  link: "h-auto! min-h-0! rounded-sm px-0! font-semibold text-ink underline decoration-ink-ghost underline-offset-4 hover:decoration-ink active:translate-y-0",
+    "ui-button-danger bg-gap-ink text-on-tone shadow-[0_1px_2px_rgb(110_8_58/0.35)] hover:bg-[color-mix(in_srgb,var(--color-gap-ink)_85%,var(--color-ink))] active:bg-[color-mix(in_srgb,var(--color-gap-ink)_72%,var(--color-ink))]",
+  link: "ui-button-link h-auto! min-h-0! rounded-sm px-0! font-semibold text-ink underline decoration-ink-ghost underline-offset-4 hover:decoration-ink active:translate-y-0",
 };
 
 const SIZES: Record<ButtonSize, string> = {

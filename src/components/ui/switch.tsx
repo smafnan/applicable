@@ -52,7 +52,7 @@ export function Switch({
         !label && className,
       )}
     >
-      <SwitchPrimitive.Thumb className="block size-[1.125rem] rounded-full bg-white shadow-[0_1px_2px_rgb(24_27_38/0.3)] transition-transform duration-200 ease-soft data-[state=checked]:translate-x-5" />
+      <SwitchPrimitive.Thumb className="block size-[1.125rem] rounded-full bg-white shadow-[0_1px_2px_rgb(24_27_38/0.3)] transition-transform duration-200 ease-soft data-[state=checked]:translate-x-5 data-[state=checked]:bg-on-accent" />
     </SwitchPrimitive.Root>
   );
 

@@ -67,7 +67,7 @@ export function RadioCards<T extends string = string>({
             aria-hidden="true"
             className="mt-0.5 flex size-[1.125rem] shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface transition-colors group-data-[state=checked]:border-accent-600 group-data-[state=checked]:bg-accent-600"
           >
-            <span className="size-1.5 rounded-full bg-white opacity-0 transition-opacity group-data-[state=checked]:opacity-100" />
+            <span className="size-1.5 rounded-full bg-on-accent opacity-0 transition-opacity group-data-[state=checked]:opacity-100" />
           </span>
           {option.icon ? (
             <span aria-hidden="true" className="mt-0.5 flex shrink-0 text-ink-muted [&_svg]:size-[1.125rem]">

@@ -39,8 +39,8 @@ function Marker({ status, index, busy }: { status: StepStatus; index: number; bu
         "relative flex size-7 shrink-0 items-center justify-center rounded-[2px] border text-xs font-bold transition-colors duration-200",
         status === "pending" && "border-line-strong bg-surface text-ink-muted",
         status === "active" && "border-accent-600 bg-accent-50 text-accent-700 ring-4 ring-accent-600/12",
-        status === "done" && "border-matched bg-matched text-white",
-        status === "error" && "border-gap bg-gap text-white",
+        status === "done" && "border-matched bg-matched text-on-tone",
+        status === "error" && "border-gap bg-gap text-on-tone",
       )}
     >
       {status === "done" ? (

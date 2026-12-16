@@ -9,7 +9,7 @@ const VARIANTS: Record<IconButtonVariant, string> = {
   ghost: "text-ink-muted hover:bg-ink/6 hover:text-ink active:bg-ink/10",
   secondary:
     "border border-line-strong bg-surface text-ink-soft shadow-hairline hover:border-ink-ghost hover:bg-surface-soft hover:text-ink",
-  primary: "bg-accent-600 text-white hover:bg-accent-700 active:bg-accent-800",
+  primary: "bg-accent-600 text-on-accent hover:bg-accent-700 active:bg-accent-800",
   danger: "text-gap-ink hover:bg-gap-soft active:bg-gap-line/60",
 };
 

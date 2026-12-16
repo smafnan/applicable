@@ -94,6 +94,10 @@
   --color-accent-line: var(--color-accent-200);
   --color-accent-ink: var(--color-accent-600);
 
+  /* ---------- text on a fill: white here, dark wherever a look's fills are light ---------- */
+  --color-on-accent: #ffffff;
+  --color-on-tone: #ffffff;
+
   /* ---------- semantic palette: the overprints ---------- */
   --color-matched: #0a8717;
   --color-matched-soft: #e2f4dd;
@@ -128,6 +132,8 @@
   --radius-control: 0.25rem;
   --radius-card: 0.375rem;
   --radius-panel: 0.5rem;
+  /* Buttons follow the controls unless a look shapes them apart (pills, slabs). */
+  --radius-button: var(--radius-control);
 
   /* ---------- shadows: a sheet lying on a table ---------- */
   --shadow-hairline: 0 1px 0 rgb(13 17 20 / 0.04);
@@ -489,7 +495,13 @@
 
 /* A sheet of paper lying on the table: use on the A4/Letter page previews. */
 @utility sheet-paper {
+  /* Paper stays paper in every look: its own light inks for anything set on it. */
+  --color-ink: #0d1114;
+  --color-ink-soft: #2a3036;
+  --color-ink-muted: #4b545b;
+  color-scheme: light;
   background-color: #ffffff;
+  color: var(--color-ink);
   border-radius: 1px;
   box-shadow: var(--shadow-paper);
 }
@@ -498,7 +510,8 @@
 @utility desk-surface {
   background-color: var(--color-canvas-deep);
   background-image:
-    linear-gradient(rgb(13 17 20 / 0.045) 1px, transparent 1px), linear-gradient(90deg, rgb(13 17 20 / 0.045) 1px, transparent 1px);
+    linear-gradient(color-mix(in srgb, var(--color-ink) 4.5%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--color-ink) 4.5%, transparent) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 

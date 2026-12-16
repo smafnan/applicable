@@ -36,15 +36,15 @@ export const TONE_OUTLINE: Record<Tone, string> = {
   gap: "bg-surface border-gap-line text-gap-ink",
 };
 
-/** Solid fill with white text (AA for every tone). */
+/** Solid fill with on-tone text (white on the light looks; AA for every tone in every look). */
 export const TONE_SOLID: Record<Tone, string> = {
-  neutral: "bg-ink-soft border-ink-soft text-white",
-  accent: "bg-accent-600 border-accent-600 text-white",
-  matched: "bg-matched-ink border-matched-ink text-white",
-  close: "bg-close-ink border-close-ink text-white",
-  ai: "bg-ai-ink border-ai-ink text-white",
-  attention: "bg-attention-ink border-attention-ink text-white",
-  gap: "bg-gap-ink border-gap-ink text-white",
+  neutral: "bg-ink-soft border-ink-soft text-on-tone",
+  accent: "bg-accent-600 border-accent-600 text-on-accent",
+  matched: "bg-matched-ink border-matched-ink text-on-tone",
+  close: "bg-close-ink border-close-ink text-on-tone",
+  ai: "bg-ai-ink border-ai-ink text-on-tone",
+  attention: "bg-attention-ink border-attention-ink text-on-tone",
+  gap: "bg-gap-ink border-gap-ink text-on-tone",
 };
 
 /** AA text colour only. */

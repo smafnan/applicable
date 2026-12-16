@@ -18,7 +18,7 @@ export interface PageHeaderProps {
 /** The title block at the top of every screen. Renders the page's `<h1>`. */
 export function PageHeader({ title, description, actions, back, children, className }: PageHeaderProps) {
   return (
-    <header className={cn("mb-6 space-y-4 sm:mb-8", className)}>
+    <header className={cn("ui-page-header mb-6 space-y-4 sm:mb-8", className)}>
       {back ? (
         <Link
           href={back.href}
@@ -30,7 +30,7 @@ export function PageHeader({ title, description, actions, back, children, classN
       ) : null}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
         <div className="min-w-0 space-y-2">
-          <h1 className="text-display text-[1.875rem] text-balance text-ink sm:text-[2.25rem]">{title}</h1>
+          <h1 className="ui-page-title text-display text-[1.875rem] text-balance text-ink sm:text-[2.25rem]">{title}</h1>
           {description ? (
             <p className="max-w-2xl text-[0.9375rem] leading-relaxed text-pretty text-ink-muted">{description}</p>
           ) : null}

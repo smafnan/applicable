@@ -41,7 +41,8 @@ export function Card({ variant = "surface", padding = "none", interactive = fals
     <div
       ref={ref}
       className={cn(
-        "rounded-card",
+        // `ui-card` is a hook for the looks' stylesheets (src/app/looks).
+        "ui-card rounded-card",
         VARIANTS[variant],
         PADDINGS[padding],
         interactive &&

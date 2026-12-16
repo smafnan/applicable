@@ -40,7 +40,7 @@ export function Tooltip({ content, children, side = "top", align = "center", dis
           sideOffset={6}
           collisionPadding={8}
           className={cn(
-            "z-[60] max-w-64 rounded-control bg-ink px-2.5 py-1.5 text-xs leading-snug font-medium text-white shadow-raised select-none",
+            "z-[60] max-w-64 rounded-control bg-ink px-2.5 py-1.5 text-xs leading-snug font-medium text-on-tone shadow-raised select-none",
             "origin-(--radix-tooltip-content-transform-origin) animate-fade-in",
           )}
         >

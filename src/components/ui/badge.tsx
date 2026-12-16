@@ -26,7 +26,7 @@ export function Badge({ tone = "neutral", variant = "soft", size = "md", dot = f
       {...props}
     >
       {dot ? (
-        <span aria-hidden="true" className={cn("size-1.5 rounded-[1px]", variant === "solid" ? "bg-white" : TONE_FILL[tone])} />
+        <span aria-hidden="true" className={cn("size-1.5 rounded-[1px]", variant === "solid" ? "bg-on-tone" : TONE_FILL[tone])} />
       ) : null}
       {icon}
       {children}
