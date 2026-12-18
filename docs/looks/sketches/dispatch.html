@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Dispatch</title>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Martian+Mono:wght@400;600&family=Archivo:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;width:1440px;height:900px;overflow:hidden;background:#0E0E0C;color:#FAFAF5;font-family:Archivo,sans-serif}
+.rail{position:absolute;left:0;top:0;width:300px;height:900px;background:#FF5B00;color:#0E0E0C;box-sizing:border-box;padding:34px 32px}
+.brand{font:900 54px/0.9 "Big Shoulders Display";letter-spacing:.01em}
+.rail nav{margin-top:40px;font:700 30px/1.5 "Big Shoulders Display";text-transform:uppercase;letter-spacing:.03em}
+.rail nav b{display:block;background:#0E0E0C;color:#FF5B00;padding:0 12px;margin-left:-12px}
+.rail nav span{display:block}
+.new{margin-top:34px;background:#0E0E0C;color:#FAFAF5;font:700 16px Archivo;padding:14px 18px;display:inline-block}
+.eng{position:absolute;left:32px;bottom:84px;font:600 12px "Martian Mono"}
+.chev{position:absolute;left:0;bottom:0;width:300px;height:56px;background:repeating-linear-gradient(-45deg,#0E0E0C 0 26px,#FF5B00 26px 52px)}
+.floor{position:absolute;left:300px;top:0;width:1140px;height:900px}
+h1{margin:0;position:absolute;left:44px;top:18px;font:900 188px/0.9 "Big Shoulders Display";letter-spacing:-.005em;text-transform:uppercase}
+h1 em{font-style:normal;color:#FF5B00}
+.counts{position:absolute;left:48px;top:206px;font:800 27px "Big Shoulders Display";letter-spacing:.05em;text-transform:uppercase}
+.counts i{font-style:normal;color:#FF5B00;padding:0 10px}
+.belt{position:absolute;left:0;top:300px;width:840px;height:470px;background:repeating-linear-gradient(90deg,#191917 0 46px,#121210 46px 50px)}
+.lab{position:absolute;top:356px;width:188px;height:356px;background:#FAFAF5;color:#0E0E0C;box-sizing:border-box}
+.lab .no{background:#0E0E0C;color:#FAFAF5;font:600 11px "Martian Mono";padding:8px 10px}
+.lab .code{font:900 46px/0.92 "Big Shoulders Display";text-transform:uppercase;padding:12px 10px 8px;border-bottom:3px solid #0E0E0C}
+.lab .co{font:700 18px/1.15 Archivo;padding:10px 10px 0}.lab .ro{font:400 13px Archivo;padding:2px 10px 0;color:#33332E}
+.bar{position:absolute;left:10px;right:10px;bottom:62px;height:54px;background:repeating-linear-gradient(90deg,#0E0E0C 0 2px,#FAFAF5 2px 5px,#0E0E0C 5px 9px,#FAFAF5 9px 11px,#0E0E0C 11px 12px,#FAFAF5 12px 16px,#0E0E0C 16px 21px,#FAFAF5 21px 23px)}
+.foot{position:absolute;left:10px;right:10px;bottom:10px;display:flex;justify-content:space-between;align-items:center;font:600 10px "Martian Mono"}
+.foot b{border:2px solid #0E0E0C;padding:6px 7px;font:800 20px "Big Shoulders Display";letter-spacing:.04em}
+.sel{top:330px;width:214px;height:408px;box-shadow:0 26px 40px -10px #000}
+.sel .code{font-size:54px}
+.beam{position:absolute;left:194px;top:556px;width:250px;height:3px;background:#FF1F3D;box-shadow:0 0 22px 5px rgba(255,31,61,.75)}
+.dl{position:absolute;right:14px;top:206px;border:3px solid #0A8F52;color:#0A8F52;font:900 22px "Big Shoulders Display";padding:2px 8px;transform:rotate(-8deg);letter-spacing:.06em}
+.lost .code{background:#0E0E0C;color:#FAFAF5}
+.side{position:absolute;right:0;top:300px;width:300px;height:600px;box-sizing:border-box;padding:28px 30px;border-left:1px solid #33332E}
+.side h2{margin:0 0 14px;font:800 30px "Big Shoulders Display";text-transform:uppercase;letter-spacing:.04em}
+.side ol{list-style:none;margin:0 0 26px;padding:0;font:400 11.5px/1.5 "Martian Mono"}
+.side li{padding:8px 0 8px 18px;border-left:2px solid #FAFAF5;position:relative;color:#D9D9D2}
+.side li:before{content:"";position:absolute;left:-6px;top:13px;width:10px;height:10px;background:#FAFAF5}
+.side li.now{color:#FAFAF5;border-color:#FF1F3D}.side li.now:before{background:#FF1F3D}
+.side p{margin:0 0 8px;font-size:14px;line-height:1.4}
+.tabs{position:absolute;left:44px;top:798px;display:flex;gap:8px;font:700 13px Archivo;text-transform:uppercase;letter-spacing:.05em}
+.tabs span{padding:10px 14px;border:2px solid #4A4A44;color:#D9D9D2}.tabs .on{background:#FAFAF5;color:#0E0E0C;border-color:#FAFAF5}
+.sample{position:absolute;left:46px;top:858px;font:400 11px "Martian Mono";color:#9A9A92}
+</style></head><body>
+<div class="rail"><div class="brand">APPLICABLE</div>
+<nav><b>Applications</b><span>My profile</span><span>Designs</span><span>Settings</span></nav>
+<div class="new">New application</div><div class="eng">CLAUDE PLAN · READY</div><div class="chev"></div></div>
+<div class="floor"><h1>24 <em>dispatched</em></h1>
+<div class="counts">9 in transit<i>/</i>3 out for delivery<i>/</i>1 delivered<i>/</i>6 lost in transit<i>/</i>5 returned</div>
+<div class="belt"></div>
+<div class="lab" style="left:14px"><div class="no">APL-2026-0011</div><div class="code">Deliv&shy;ered</div><div class="co">Harbor &amp; Vale</div><div class="ro">Senior Data Analyst</div><div class="dl">SIGNED FOR</div><div class="bar"></div><div class="foot"><b>MATCH 91</b><span>12 DEC<br>OFFER</span></div></div>
+<div class="lab sel" style="left:212px"><div class="no">APL-2026-0019</div><div class="code">Out for delivery</div><div class="co">Northwind Logistics</div><div class="ro">Data Analyst</div><div class="bar"></div><div class="foot"><b>MATCH 88</b><span>17 DEC 10:00<br>INTERVIEW</span></div></div>
+<div class="beam"></div>
+<div class="lab" style="left:436px"><div class="no">APL-2026-0022</div><div class="code">In transit</div><div class="co">Cloudly Freight</div><div class="ro">BI Analyst</div><div class="bar"></div><div class="foot"><b>MATCH 86</b><span>12 DEC<br>DISPATCHED</span></div></div>
+<div class="lab lost" style="left:634px"><div class="no">APL-2026-0014</div><div class="code">Lost in transit</div><div class="co">Brightline Rail</div><div class="ro">Analytics Engineer</div><div class="bar"></div><div class="foot"><b>MATCH 79</b><span>16 DAYS<br>NO SCAN</span></div></div>
+<div class="tabs"><span class="on">All 24</span><span>In transit</span><span>Out for delivery</span><span>Delivered</span><span>Returned</span></div>
+<div class="sample">SAMPLE DATA</div>
+<div class="side"><h2>Scan history</h2><ol><li>03 DEC 09:12<br>LABEL CREATED</li><li>03 DEC 09:40<br>DISPATCHED</li><li>09 DEC 14:05<br>SCREENING PASSED</li><li class="now">17 DEC 10:00<br>OUT FOR DELIVERY: INTERVIEW</li></ol>
+<h2>Due today</h2><p>Follow up with Brightline Rail: 16 days quiet</p><p>Prepare for Northwind Logistics: interview Thu 10:00</p></div></div>
+</body></html>

@@ -53,6 +53,8 @@ and export.
   motion. CV and cover-letter previews and exports are never affected by the look.
   The fonts are bundled from npm (`@fontsource-variable`, all under the SIL Open Font
   License), so nothing is fetched from a font service.
+  The first sketches of each look and screenshots of the finished ones are in
+  [`docs/looks/`](docs/looks/README.md).
 
 Your profile and applications are stored in your browser (IndexedDB). Nothing is kept
 on the server. Email addresses and phone numbers are removed in code before any text

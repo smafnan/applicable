@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Night Line</title>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800;900&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;width:1440px;height:900px;overflow:hidden;background:#0B1437;color:#F7F5EE;font-family:Overpass,sans-serif}
+.rail{position:absolute;left:0;top:0;width:250px;height:900px;border-right:2px solid #F7F5EE;box-sizing:border-box;padding:34px 30px}
+.brand{font:900 28px Overpass;letter-spacing:-.01em}
+.line{position:absolute;left:44px;top:118px;width:6px;height:300px;background:#F7F5EE;border-radius:3px}
+.rail a{position:absolute;left:44px;font:600 18px Overpass;padding-left:36px;color:#C9D0EA}
+.rail a:before{content:"";position:absolute;left:-7px;top:9px;width:20px;height:6px;background:#F7F5EE;border-radius:3px}
+.rail a.on{font:900 22px Overpass;color:#F7F5EE}
+.rail a.on:before{left:-13px;top:-3px;width:20px;height:20px;border-radius:50%;background:#0B1437;border:6px solid #F7F5EE}
+.new{position:absolute;left:30px;top:460px;background:#FFB000;color:#0B1437;font:800 17px Overpass;padding:15px 20px;border-radius:999px}
+.eng{position:absolute;left:30px;bottom:34px;font:600 14px Overpass;color:#C9D0EA}
+main{position:absolute;left:250px;top:0;width:1190px;height:900px}
+h1{margin:0;position:absolute;left:40px;top:34px;font:900 86px/0.98 Overpass;letter-spacing:-.03em}
+h1 em{font-style:normal;color:#F0353B}
+.counts{position:absolute;left:44px;top:226px;font:600 22px Overpass;color:#DCE1F5}
+.counts b{color:#F7F5EE;font-weight:900}
+svg{position:absolute;left:20px;top:262px}
+.stn{font:800 26px Overpass;fill:#F7F5EE}
+.pill{font:800 14px Overpass;fill:#0B1437}
+.board{position:absolute;left:40px;top:702px;width:760px}
+.board h2,.due h2{margin:0 0 8px;font:900 22px Overpass}
+.board div{display:grid;grid-template-columns:22px 190px 170px 1fr 40px;align-items:center;font:600 15px Overpass;padding:8px 0;border-top:1px solid #33407A}
+.board i{width:14px;height:14px;border-radius:50%;display:block}
+.board span{color:#C9D0EA;font-weight:400}
+.due{position:absolute;left:850px;top:702px;width:300px;font:400 15px/1.45 Overpass}
+.due p{margin:0 0 8px;color:#DCE1F5}
+.tabs{position:absolute;right:36px;top:40px;display:flex;gap:6px;font:600 14px Overpass}
+.tabs span{padding:8px 13px 6px;border:2px solid #33407A;border-radius:999px;color:#C9D0EA}.tabs .on{background:#F7F5EE;color:#0B1437;border-color:#F7F5EE;font-weight:800}
+.sample{position:absolute;right:40px;bottom:30px;font:400 13px Overpass;color:#9AA5CF}
+</style></head><body>
+<div class="rail"><div class="brand">Applicable</div><div class="line"></div>
+<a class="on" style="top:128px">Applications</a><a style="top:210px">My profile</a><a style="top:290px">Designs</a><a style="top:370px">Settings</a>
+<div class="new">New application</div><div class="eng">Claude plan · ready</div></div>
+<main><h1>24 departures.<br><em>3 arriving</em> at Interview.</h1>
+<div class="counts"><b>9</b> waiting · <b>3</b> interviewing · <b>1</b> offer · <b>6</b> gone quiet · <b>5</b> closed</div>
+<svg width="1150" height="430" viewBox="0 0 1150 430" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M150 190 L240 100 H560" stroke="#F7F5EE" stroke-width="6" stroke-dasharray="1 13"/>
+<path d="M20 244 H240 L330 334 H640" stroke="#12B76A" stroke-width="13" opacity=".8"/>
+<path d="M20 226 H760" stroke="#FFB000" stroke-width="13" opacity=".8"/>
+<path d="M20 208 H1070" stroke="#2E6BFF" stroke-width="13" opacity=".85"/>
+<path d="M20 190 H1070" stroke="#F0353B" stroke-width="19"/>
+<g fill="#F7F5EE" stroke="#0B1437" stroke-width="4">
+<rect x="137" y="172" width="26" height="88" rx="13"/><rect x="437" y="172" width="26" height="70" rx="13"/><rect x="747" y="172" width="26" height="70" rx="13"/>
+<circle cx="1070" cy="199" r="30"/><circle cx="1070" cy="199" r="11" fill="#0B1437" stroke="none"/><rect x="630" y="321" width="20" height="26" rx="6"/><rect x="552" y="88" width="16" height="24" rx="6"/></g>
+<g class="stn" stroke="none"><text x="128" y="150" text-anchor="end">Applied</text><text x="450" y="150" text-anchor="middle">Screening</text><text x="760" y="150" text-anchor="middle">Interview</text><text x="1070" y="150" text-anchor="middle">Offer</text>
+<text x="580" y="108" style="font:600 16px Overpass;fill:#C9D0EA">Gone quiet, 14+ days</text><text x="662" y="341" style="font:800 20px Overpass">Closed</text></g>
+<g stroke="none"><g fill="#F7F5EE"><rect x="30" y="274" width="132" height="30" rx="15"/><rect x="30" y="312" width="150" height="30" rx="15"/><rect x="30" y="350" width="150" height="30" rx="15"/>
+<rect x="382" y="268" width="140" height="30" rx="15"/><rect x="770" y="312" width="146" height="30" rx="15"/><rect x="994" y="306" width="150" height="30" rx="15"/>
+<rect x="318" y="85" width="140" height="30" rx="15"/><rect x="512" y="362" width="112" height="30" rx="15"/></g>
+<g class="pill"><text x="46" y="294">Lumen Retail</text><text x="46" y="332">Cloudly Freight</text><text x="46" y="370">Tidewater Bank</text><text x="398" y="288">Kestrel Health</text><text x="786" y="332">Fernhill Energy</text><text x="1010" y="326">Harbor &amp; Vale</text><text x="334" y="105">Brightline Rail</text><text x="528" y="382">Printworks</text></g>
+<rect x="664" y="256" width="212" height="40" rx="20" fill="#F0353B"/><text x="684" y="282" style="font:900 18px Overpass;fill:#F7F5EE">Northwind Logistics</text>
+<text x="890" y="274" style="font:600 14px Overpass;fill:#F7F5EE">Thu 17 Dec, 10:00</text><text x="890" y="292" style="font:400 13px Overpass;fill:#C9D0EA">match 88</text></g>
+</svg>
+<div class="board"><h2>Next departures</h2>
+<div><i style="background:#F0353B"></i><b>Northwind Logistics</b><span>Data Analyst</span><span>Interview Thu 17 Dec 10:00</span><b>88</b></div>
+<div><i style="background:#2E6BFF"></i><b>Kestrel Health</b><span>Product Analyst</span><span>Screening call booked</span><b>84</b></div>
+<div><i style="background:#FFB000"></i><b>Lumen Retail</b><span>Insights Analyst</span><span>Applied today</span><b>90</b></div></div>
+<div class="due"><h2>Due today</h2><p>Follow up with Brightline Rail: 16 days quiet</p><p>Prepare for Northwind Logistics: interview Thu 10:00</p></div>
+<div class="tabs"><span class="on">All</span><span>Waiting</span><span>Interview</span><span>Offer</span><span>Closed</span></div><div class="sample">Sample data</div></main>
+</body></html>

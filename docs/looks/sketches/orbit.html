@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Orbit</title>
+<link href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,100..900&family=Onest:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;width:1440px;height:900px;overflow:hidden;background:#070B18;color:#EEF2FF;font-family:Onest,sans-serif}
+.panel{position:absolute;left:0;top:0;width:420px;height:900px;background:#1F3BFF;padding:36px 40px;box-sizing:border-box}
+.brand{font:800 24px Anybody;font-variation-settings:"wdth" 125;letter-spacing:-.01em}
+nav{margin-top:26px;display:flex;gap:22px;font-size:15px}
+nav b{border-bottom:2px solid #EEF2FF;padding-bottom:4px}
+nav span{color:#D6DCFF}
+.new{position:absolute;right:40px;top:30px;background:#FFC531;color:#0B1030;font:700 15px Onest;padding:11px 16px;border-radius:999px}
+.big{font:900 222px/0.82 Anybody;font-variation-settings:"wdth" 125;letter-spacing:-.04em;margin:74px 0 0 -10px}
+.cap{font:500 24px Onest;margin-top:14px}
+.counts{margin-top:30px;border-top:1px solid #7C8CFF}
+.counts div{display:flex;align-items:baseline;gap:14px;padding:9px 0;border-bottom:1px solid #4E63FF;font-size:16px}
+.counts i{font:800 26px Anybody;font-variation-settings:"wdth" 125;font-style:normal;width:44px}
+.counts u{width:12px;height:12px;border-radius:50%;display:inline-block;align-self:center}
+.due{position:absolute;left:40px;right:40px;bottom:34px;font-size:14px;line-height:1.5}
+.due h3{font:700 15px Onest;margin:0 0 6px}
+.due p{margin:0 0 4px;color:#E3E7FF}
+.due small{display:block;margin-top:12px;color:#D6DCFF;font-size:13px}
+.plate{position:absolute;left:420px;top:0;width:1020px;height:900px}
+.tabs{position:absolute;right:36px;top:32px;display:flex;gap:6px;font-size:14px}
+.tabs span{padding:8px 14px;border:1px solid #2B3558;border-radius:999px;color:#B9C3E6}
+.tabs .on{background:#EEF2FF;color:#070B18;border-color:#EEF2FF;font-weight:700}
+.sample{position:absolute;left:36px;top:40px;font-size:13px;color:#8FA0CF}
+text{font-family:Onest,sans-serif}
+.ring{font:700 13px Onest;letter-spacing:.14em;fill:#9FB0E0}
+.nm{font:700 16px Onest;fill:#EEF2FF}.st{font:400 13px Onest;fill:#B9C3E6}
+</style></head><body>
+<div class="plate">
+<svg width="1020" height="900" viewBox="0 0 1020 900">
+<defs><filter id="g" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="9"/></filter>
+<filter id="sun" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="34"/></filter></defs>
+<g fill="none" stroke="#EEF2FF">
+<circle cx="640" cy="520" r="470" stroke-opacity=".22" stroke-dasharray="3 9"/>
+<circle cx="640" cy="520" r="370" stroke-opacity=".34"/>
+<circle cx="640" cy="520" r="382" stroke-opacity=".5" stroke-width="8" stroke-dasharray="1 11.03"/>
+<circle cx="640" cy="520" r="388" stroke-opacity=".7" stroke-width="18" stroke-dasharray="1.5 201.6"/>
+<circle cx="640" cy="520" r="255" stroke-opacity=".3"/><circle cx="640" cy="520" r="150" stroke-opacity=".3"/>
+<path d="M640 520 L1010 150 M640 520 L170 300 M640 520 L880 900 M640 520 L640 60" stroke-opacity=".1"/>
+<path d="M112 90h14m-7-7v14M930 800h14m-7-7v14M250 560h10m-5-5v10M905 330h10m-5-5v10M470 60h10m-5-5v10" stroke-opacity=".45"/>
+</g>
+<g class="ring" text-anchor="middle"><rect x="590" y="140" width="100" height="20" fill="#070B18"/><text x="640" y="155">APPLIED</text>
+<rect x="582" y="255" width="116" height="20" fill="#070B18"/><text x="640" y="270">SCREENING</text>
+<rect x="584" y="360" width="112" height="20" fill="#070B18"/><text x="640" y="375">INTERVIEW</text></g>
+<circle cx="640" cy="520" r="70" fill="#FFC531" filter="url(#sun)" opacity=".75"/><circle cx="640" cy="520" r="46" fill="#FFC531"/>
+<text x="640" y="516" text-anchor="middle" style="font:800 13px Onest;fill:#0B1030;letter-spacing:.1em">OFFER</text><text x="640" y="534" text-anchor="middle" style="font:700 13px Onest;fill:#0B1030">91</text>
+<text x="640" y="596" text-anchor="middle" class="nm">Harbor &amp; Vale</text><text x="640" y="614" text-anchor="middle" class="st">Offer received 12 Dec</text>
+<g opacity=".82">
+<circle cx="499" cy="571" r="22" fill="#FFB627" filter="url(#g)" opacity=".6"/><circle cx="499" cy="571" r="15" fill="#FFB627"/>
+<path d="M488 582 L446 624" stroke="#EEF2FF" stroke-opacity=".5"/><text x="440" y="640" text-anchor="end" class="nm">Fernhill Energy</text><text x="440" y="658" text-anchor="end" class="st">Interview done, waiting</text>
+<circle cx="553" cy="280" r="24" fill="#5DF2C0" filter="url(#g)" opacity=".6"/><circle cx="553" cy="280" r="17" fill="#5DF2C0"/>
+<path d="M541 268 L500 236" stroke="#EEF2FF" stroke-opacity=".5"/><text x="494" y="226" text-anchor="end" class="nm">Kestrel Health</text><text x="494" y="244" text-anchor="end" class="st">Screening call booked</text>
+<circle cx="320" cy="335" r="26" fill="#6FD3FF" filter="url(#g)" opacity=".6"/><circle cx="320" cy="335" r="19" fill="#6FD3FF"/>
+<path d="M306 322 L262 290" stroke="#EEF2FF" stroke-opacity=".5"/><text x="256" y="280" text-anchor="end" class="nm">Lumen Retail</text><text x="256" y="298" text-anchor="end" class="st">Applied today</text>
+<circle cx="825" cy="200" r="24" fill="#6FD3FF" filter="url(#g)" opacity=".6"/><circle cx="825" cy="200" r="17" fill="#6FD3FF"/>
+<path d="M812 190 L776 166" stroke="#EEF2FF" stroke-opacity=".5"/><text x="770" y="156" text-anchor="end" class="nm">Cloudly Freight</text><text x="770" y="174" text-anchor="end" class="st">Applied 3 days ago</text>
+<circle cx="975" cy="676" r="22" fill="#6FD3FF" filter="url(#g)" opacity=".6"/><circle cx="975" cy="676" r="16" fill="#6FD3FF"/>
+<text x="950" y="716" text-anchor="end" class="nm">Tidewater Bank</text><text x="950" y="734" text-anchor="end" class="st">Applied 8 days ago</text>
+<circle cx="351" cy="150" r="14" fill="none" stroke="#8FA0CF" stroke-width="2" stroke-dasharray="3 4"/><circle cx="351" cy="150" r="7" fill="#5B6B8C"/>
+<path d="M340 141 L300 112" stroke="#EEF2FF" stroke-opacity=".4"/><text x="294" y="102" text-anchor="end" class="nm">Brightline Rail</text><text x="294" y="120" text-anchor="end" class="st">Gone quiet, 16 days</text>
+<circle cx="233" cy="755" r="12" fill="#FF5A4E" opacity=".7"/><text x="254" y="752" class="nm">Printworks</text><text x="254" y="770" class="st">Rejected 9 Dec</text>
+</g>
+<circle cx="763" cy="434" r="34" fill="#FFB627" filter="url(#g)"/><circle cx="763" cy="434" r="21" fill="#FFB627"/>
+<circle cx="763" cy="434" r="36" fill="none" stroke="#EEF2FF" stroke-width="2"/><path d="M793 414 L828 392" stroke="#EEF2FF" stroke-width="2"/>
+<rect x="828" y="356" width="184" height="98" rx="10" fill="#EEF2FF"/>
+<text x="842" y="382" style="font:700 16px Onest;fill:#070B18">Northwind Logistics</text><text x="842" y="402" style="font:400 13px Onest;fill:#26304F">Data Analyst · match 88</text>
+<text x="842" y="434" style="font:700 13px Onest;fill:#8A4B00">Interview Thu 17 Dec, 10:00</text>
+</svg>
+<div class="sample">Sample data</div>
+<div class="tabs"><span class="on">Orbit</span><span>List</span><span>Waiting</span><span>Interview</span><span>Offer</span><span>Closed</span></div>
+</div>
+<div class="panel"><div class="brand">Applicable</div><div class="new">New application</div>
+<nav><b>Applications</b><span>My profile</span><span>Designs</span><span>Settings</span></nav>
+<div class="big">24</div><div class="cap">applications in orbit</div>
+<div class="counts"><div><u style="background:#6FD3FF"></u><i>9</i>waiting for a reply</div><div><u style="background:#FFB627"></u><i>3</i>in interviews</div><div><u style="background:#FFC531"></u><i>1</i>offer</div><div><u style="background:#B4C0E8"></u><i>6</i>gone quiet for 14+ days</div><div><u style="background:#FF8A80"></u><i>5</i>closed</div></div>
+<div class="due"><h3>Due today</h3><p>Follow up with Brightline Rail: 16 days quiet</p><p>Prepare for Northwind Logistics: interview Thu 10:00</p><small>Claude plan · ready</small></div></div>
+</body></html>

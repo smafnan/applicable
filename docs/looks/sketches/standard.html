@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Standard</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;width:1440px;height:900px;overflow:hidden;background:#F4F5F7;color:#111827;font:400 14px/1.4 Inter,sans-serif}
+aside{position:absolute;left:0;top:0;width:240px;height:900px;background:#fff;border-right:1px solid #E5E7EB;box-sizing:border-box;padding:24px 20px}
+aside h1{margin:0 0 20px;font:700 20px Inter}
+.btn{background:#2563EB;color:#fff;font-weight:600;padding:10px 14px;border-radius:8px;text-align:center;margin-bottom:20px}
+aside a{display:block;padding:9px 12px;border-radius:8px;color:#4B5563;font-weight:500}
+aside a.on{background:#EFF4FF;color:#1D4ED8;font-weight:600}
+aside small{position:absolute;left:20px;bottom:22px;color:#4B5563;font-size:13px}
+main{position:absolute;left:240px;top:0;width:1200px;height:900px;box-sizing:border-box;padding:28px 32px}
+h2{margin:0;font:700 28px Inter}
+.tabs{position:absolute;right:32px;top:30px;display:flex;gap:6px}
+.tabs span{padding:7px 12px;border-radius:8px;color:#4B5563;font-weight:500;background:#fff;border:1px solid #E5E7EB}.tabs .on{background:#111827;color:#fff;border-color:#111827}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin:22px 0}
+.tiles div{background:#fff;border:1px solid #E5E7EB;border-radius:10px;padding:14px 16px;color:#4B5563}
+.tiles b{display:block;font:700 30px Inter;color:#111827}
+.board{display:grid;grid-template-columns:repeat(5,1fr);gap:14px}
+.colm{background:#EBEDF0;border-radius:10px;padding:10px;min-height:440px}
+.colm h3{margin:2px 4px 10px;font:600 14px Inter;display:flex;justify-content:space-between}
+.card{background:#fff;border:1px solid #E5E7EB;border-radius:8px;padding:11px 12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.card b{display:block;font-weight:600}.card span{display:block;color:#4B5563;font-size:13px}
+.card em{display:inline-block;margin-top:7px;font:600 12px Inter;font-style:normal;padding:2px 7px;border-radius:999px;background:#EFF4FF;color:#1D4ED8}
+.card em.w{background:#FEF3C7;color:#92400E}.card em.g{background:#DCFCE7;color:#166534}.card em.r{background:#FEE2E2;color:#991B1B}
+.due{margin-top:16px;background:#fff;border:1px solid #E5E7EB;border-radius:10px;padding:12px 16px;display:flex;gap:28px;align-items:center}
+.due b{font-weight:600}.due i{margin-left:auto;font-style:normal;color:#6B7280;font-size:12px}
+</style></head><body>
+<aside><h1>Applicable</h1><div class="btn">New application</div><a class="on">Applications</a><a>My profile</a><a>Designs</a><a>Settings</a><small>Claude plan · ready</small></aside>
+<main><h2>Applications</h2><div class="tabs"><span class="on">All</span><span>Waiting</span><span>Interview</span><span>Offer</span><span>Closed</span></div>
+<div class="tiles"><div><b>24</b>Sent</div><div><b>9</b>Waiting</div><div><b>3</b>Interviews</div><div><b>1</b>Offers</div><div><b>6</b>Gone quiet</div></div>
+<div class="board">
+<div class="colm"><h3>Applied <span>4</span></h3><div class="card"><b>Lumen Retail</b><span>Insights Analyst</span><em>Applied today · 90</em></div><div class="card"><b>Cloudly Freight</b><span>BI Analyst</span><em>3 days ago · 86</em></div><div class="card"><b>Tidewater Bank</b><span>Risk Analyst</span><em>8 days ago · 82</em></div><div class="card"><b>Brightline Rail</b><span>Analytics Engineer</span><em class="w">No reply for 16 days · 79</em></div></div>
+<div class="colm"><h3>Screening <span>1</span></h3><div class="card"><b>Kestrel Health</b><span>Product Analyst</span><em>Call booked · 84</em></div></div>
+<div class="colm"><h3>Interview <span>2</span></h3><div class="card"><b>Northwind Logistics</b><span>Data Analyst</span><em>Thu 17 Dec 10:00 · 88</em></div><div class="card"><b>Fernhill Energy</b><span>Data Scientist</span><em>Done, waiting · 77</em></div></div>
+<div class="colm"><h3>Offer <span>1</span></h3><div class="card"><b>Harbor &amp; Vale</b><span>Senior Data Analyst</span><em class="g">Offer 12 Dec · 91</em></div></div>
+<div class="colm"><h3>Closed <span>1</span></h3><div class="card"><b>Printworks</b><span>Reporting Analyst</span><em class="r">Rejected 9 Dec · 71</em></div></div>
+</div>
+<div class="due"><b>Due today</b><span>Follow up with Brightline Rail: 16 days quiet</span><span>Prepare for Northwind Logistics: interview Thu 10:00</span><i>Sample data</i></div></main>
+</body></html>
